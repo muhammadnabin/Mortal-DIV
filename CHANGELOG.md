@@ -1,5 +1,35 @@
 # Changelog — Mortal DIV
 
+## Mark 1.0.0 — RF433 advanced update (2026-12-22)
+
+- RF433 is now a full advanced option, not just capture/send: live
+  edge/activity counter and decode status, decimal + hex + binary
+  code readout with bits/protocol/pulse/repeat-confidence, recent
+  capture history with dedupe/count, persistent saved profiles
+  (SD `/rf433/profiles.bin` primary, NVS fallback/mirror) with
+  select/send/edit/rename/delete and A/B/C/custom labels, manual
+  create/edit by decimal/hex code + bits/protocol/pulse/repeat with
+  validation, clear current/history, and a diagnostics screen
+  (Switch 5, RX/TX pins, pull mode, idle/live level, edge rate,
+  glitches, sync gaps, frames OK/fail, last failure reason, temporary
+  GPIO8 RX test and pull-up toggle).
+- Capture engine replaced: the stock RCSwitch receiver records
+  unsigned durations only, has no AGC-glitch filtering, and only
+  decodes when two sync gaps match within 200 us, so a noisy
+  receiver output could show no code at all. RF433 now timestamps
+  signed high/low durations on GPIO9, filters short glitches at
+  several thresholds, tries sync-gap and bit-pair pulse estimates,
+  and decodes single EV1527/PT2262-style frames (protocol 1, 24-bit,
+  about 350 us) plus the other classic fixed-code timings. TX GPIO8
+  is held with a weak pull-down while listening instead of floating;
+  RX uses the board pull-up like Bruce, with internal pull-up as a
+  diagnostics option. Build-verified only until hardware-tested with
+  the A/B/C remote.
+- Honest limits unchanged: Switch 5 is fixed ~433 MHz digital OOK
+  only — no frequency tuning, RSSI or spectrum in RF433 (CC1101
+  SubGHz functions), no rolling-code support, no RF433 jammer or
+  brute-force mode.
+
 ## Mark 1.0.0 — RF433 watchdog fix (2026-12-22)
 
 - Entering RF433 restarted the device (task watchdog). Root cause:

@@ -260,10 +260,42 @@ CC1101 SubGHz features will not work with the switch left on 5.
 
 ### 5. RF433 — 433 MHz OOK/ASK, **Switch 5**, direct from main menu
 
-Dedicated 433 MHz module on Switch 5 (NM-CYD-C5 GPIO8 TX / GPIO9 RX via the HAT switch; manual "M5 Pin 22/27" are logical M5 names, not this board's GPIOs).
-Fixed-code capture/replay only: set Switch 5 ON, open **RF433**,
-hold a 433 MHz remote button to capture, tap **Send** to replay,
-**Clear** to listen again. Rolling code is not supported.
+Dedicated fixed-frequency 433 MHz module on Switch 5 (NM-CYD-C5
+GPIO8 TX / GPIO9 RX via the HAT switch; manual "M5 Pin 22/27" are
+logical M5 names, not this board's GPIOs). Set **only Switch 5 ON**,
+open **RF433**, and hold a fixed/learning-code remote button (for
+example an EV1527/PT2262 A/B/C key fob) near the HAT. The capture
+screen shows live RX edge activity plus the decoded code in decimal,
+hex and binary, with bits, protocol, pulse and repeat/confidence
+count. **SEND** replays the current code, **SAVE** opens the profile
+form (label it A/B/C/custom, then SAVE), and **CLEAR** clears only
+the current capture.
+
+- **SAVED** — persistent profiles (SD `/rf433/profiles.bin` primary,
+  NVS fallback/mirror): select, send, edit/rename, delete (tap DELETE
+  twice), or create a new manual profile.
+- **HIST** — recent captures with dedupe and seen-count (SD
+  `/rf433/history.bin` primary, NVS fallback/mirror): select, send,
+  save as a profile, delete one, or clear all (tap CLEAR twice).
+- **MANUAL** — create/edit a profile by decimal or hex code, bits,
+  protocol (1-12), pulse (50-2000 us) and repeat count (1-20), with
+  validation before save/send. EV1527/PT2262 is normally 24 bits,
+  protocol 1, about 350 us. Tap a field to select it, tap it again
+  to type, or use **- / +** for numeric fields.
+- **DIAG** — Switch 5, RX/TX pins, pull mode, live level/idle time,
+  edge count/rate, filtered glitches, sync gaps, frames OK/fail and
+  the last decode failure reason. **No edges** while holding the
+  remote means check only-Switch-5-ON, module power/routing and the
+  remote battery; **edges but no decode** means signal reaches GPIO9
+  but timing/noise is the problem. Diagnostics also has a temporary
+  GPIO8 RX pin test and board/internal pull-up toggle; leaving
+  Diagnostics restores the proven RX GPIO9 / TX GPIO8 routing.
+
+Honest limits: the Switch 5 module provides fixed ~433 MHz digital
+OOK data only, so RF433 has **no frequency tuning, RSSI or spectrum**
+(those remain CC1101 SubGHz functions on Switch 4). Fixed/learning
+codes only — rolling code is not supported, and RF433 has no jammer
+or brute-force mode.
 
 ### 6. IR Remote — **Switch 1**
 
@@ -359,7 +391,7 @@ CYD or any other board; pin map and drivers are built for exactly this.
 | Switch 2 | PN532 RFID/NFC (I2C) |
 | Switch 3 | nRF24L01+ 2.4 GHz (one radio) |
 | Switch 4 | CC1101 SubGHz transceiver |
-| Switch 5 | Separate 433 MHz RF module — RF433 main-menu capture/replay |
+| Switch 5 | Separate 433 MHz RF module — RF433 capture/replay, saved profiles, history, manual entry, diagnostics |
 | Switch 6 | Not connected |
 | Header | GNSS/GPS module, speaker, WS2812 NeoPixel |
 | Power | USB / battery, brownout-aware power caps |
@@ -384,6 +416,7 @@ firmware, not a guarantee for every environment.
 | **Bluetooth / BLE** | Scanner (real names, manufacturer labels), spoofer, sniffer, jammer, Sour Apple, AirTag, Ducky |
 | **2.4GHz nRF24** | Scanner, jammer, ProtoKill |
 | **SubGHz CC1101** | Replay attack (bigger spectrum, continuous send), jammer, jam detector (auto-frequency), brute, saved profiles |
+| **RF433 Switch 5** | EV1527/PT2262-style fixed-code capture with live edge/decode diagnostics, decimal/hex/binary readout, saved profiles, capture history, manual entry/edit and replay |
 | **IR** | Record, saved, universal remote |
 | **Mortal TV-B-Gone** | 1,630-entry TV power database; **Full 1,587** sendable codes, **Quick 407**, By Brand (32 brands), stop-on-response; also its own main-menu entry. Separate project: [Mortal-TV-B-Gone](https://github.com/muhammadnabin/Mortal-TV-B-Gone) |
 | **RFID/NFC** | PN532 read/write/clone flows |
@@ -402,7 +435,7 @@ firmware, not a guarantee for every environment.
 | TV-B-Gone sweep | Stop as soon as the TV reacts; sending a power toggle twice can turn it back on |
 | Hardware | **NM-CYD-C5 + NM-RF-HAT only** — no classic CYD, no other boards |
 | One module at a time | The HAT switch selects a single module; set it before entering a feature |
-| Switch 5 (433 MHz RF module) | RF433 fixed-code capture/replay from its own main-menu option; CC1101 SubGHz stays on Switch 4 |
+| Switch 5 (433 MHz RF module) | RF433 fixed/learning-code capture/replay with profiles/history/manual/diagnostics; fixed ~433 MHz digital OOK only (no tuning/RSSI/spectrum — CC1101 SubGHz stays on Switch 4) |
 
 ### ❌ Not supported / not usable
 
