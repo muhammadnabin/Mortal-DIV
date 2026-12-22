@@ -431,7 +431,7 @@ static bool s_ptmHwReady = false;
 static int s_ptmAppliedCh = -1; // Mark 1.31 was loop-static: stale across entries
 
 #define MAX_CH 14
-#define SNAP_LEN ESP32DIV_PCAP_SNAP_LEN
+#define SNAP_LEN MORTALDIV_PCAP_SNAP_LEN
 
 static constexpr uint32_t PCAP_MAGIC_USEC = 0xa1b2c3d4;
 static constexpr uint16_t PCAP_VER_MAJOR = 2;
@@ -488,7 +488,7 @@ static uint32_t pcapPacketsWritten = 0;
 static uint32_t pcapDropped = 0;
 static uint32_t pcapLastFlushMs = 0;
 
-static constexpr uint8_t PCAP_POOL_SIZE = ESP32DIV_PCAP_POOL_SIZE;
+static constexpr uint8_t PCAP_POOL_SIZE = MORTALDIV_PCAP_POOL_SIZE;
 struct PcapSlot {
   PcapRecordHeader hdr;
   uint16_t caplen;
@@ -664,7 +664,7 @@ static uint16_t pcapChannelFlags(uint16_t freqMHz) {
   return 0;
 }
 
-#define MAX_X ESP32DIV_PKT_GRAPH_WIDTH
+#define MAX_X MORTALDIV_PKT_GRAPH_WIDTH
 #define MAX_Y 320
 
 ArduinoFFT<float> FFT; // Mark 1.34: float FFT, upstream 256 samples below
@@ -674,7 +674,7 @@ bool btnRightPressed = false;
 
 Preferences preferences;
 
-/* Mark 1.34 upstream-exact restore: factory ESP32-DIV V2 uses 256
+/* Upstream-exact restore: the reference V2 build uses 256
  * samples (shared.h macro was cut to 128 in 1.33 for other graphs,
  * which halved this spectrum and changed its look). Local constant
  * so no other feature's FFT size changes. */
@@ -689,8 +689,8 @@ unsigned long microseconds;
 float vReal[samples];
 float vImag[samples];
 
-byte palette_red[ESP32DIV_FFT_PALETTE_SIZE], palette_green[ESP32DIV_FFT_PALETTE_SIZE],
-     palette_blue[ESP32DIV_FFT_PALETTE_SIZE];
+byte palette_red[MORTALDIV_FFT_PALETTE_SIZE], palette_green[MORTALDIV_FFT_PALETTE_SIZE],
+     palette_blue[MORTALDIV_FFT_PALETTE_SIZE];
 static uint16_t palette_lut[128]; // Mark 1.33 precomputed RGB565 (audit 41)
 
 bool buttonPressed = false;
@@ -717,8 +717,8 @@ unsigned int epoch = 0;
 unsigned int color_cursor = 2016;
 
 bool do_sampling_FFT() {
-  /* Mortal DIV fix (Nabin hardware test): EXACT official ESP32-DIV V2
-   * upstream do_sampling_FFT (cifertech/ESP32-DIV main, wifi.cpp),
+  /* Mortal DIV fix (Nabin hardware test): EXACT upstream
+   * do_sampling_FFT (reference main branch, wifi.cpp),
    * ported faithfully. Previous build wrongly dropped the mirrored
    * left half (right-half-only waterfall/area), dropped mean/DC
    * removal, and fed a history buffer instead of upstream sampling.
@@ -731,14 +731,14 @@ bool do_sampling_FFT() {
    * read (wifi task writer), palette LUT (identical RGB565), row
    * clipped at nav bar (upstream wifiContentBottom guard). */
   microseconds = micros();
+  float mean = 0;
   for (int i = 0; i < samples; i++) {
     vReal[i] = (float)__atomic_load_n(&tmpPacketCounter, __ATOMIC_RELAXED) * 300.0f;
     vImag[i] = 1;
+    mean += vReal[i]; // same accumulation order as the old second pass
     while (micros() - microseconds < sampling_period_us) { }
     microseconds += sampling_period_us;
   }
-  float mean = 0;
-  for (uint16_t i = 0; i < samples; i++) mean += vReal[i];
   mean /= samples;
   for (uint16_t i = 0; i < samples; i++) vReal[i] -= mean;
   microseconds = micros();
@@ -751,26 +751,32 @@ bool do_sampling_FFT() {
   int max_k = 0;
   const int plotY = (int)epoch + (int)graph_y_offset;
   const bool plotVisible = plotY < wifiContentBottom();
+  // Precompute each bin's clamped level once per frame. The old
+  // code recomputed vReal/attenuation + clamp + map() three times
+  // (waterfall + both area graphs); the values below are exactly
+  // those computations, so every pixel is unchanged.
+  static uint8_t s_k[samples >> 1];
+  static int16_t s_areaY[samples >> 1];
+  for (int j = 0; j < samples >> 1; j++) {
+    int k = (int)(vReal[j] / attenuation);
+    if (k > max_k) max_k = k;
+    if (k < 0) k = 0;
+    if (k > 127) k = 127;
+    s_k[j] = (uint8_t)k;
+    // == 50 - map(k, 0, 127, 0, 50) + 38, integer-identical
+    s_areaY[j] = (int16_t)(50 - (k * 50) / 127 + 38);
+  }
   // Mirrored waterfall row, batched pushColors (identical pixels).
   static uint16_t s_row[240];
   if (plotVisible) {
-    for (int x = 0; x < 240; x++) s_row[x] = TFT_BLACK;
+    memset(s_row, 0, sizeof(s_row)); // TFT_BLACK == 0
     for (int j = 0; j < samples >> 1; j++) {
-      int k = (int)(vReal[j] / attenuation);
-      if (k > max_k) max_k = k;
-      if (k < 0) k = 0;
-      if (k > 127) k = 127;
-      uint16_t color = palette_lut[k];
+      uint16_t color = palette_lut[s_k[j]];
       int vx = (int)left_x + j; if (vx < 240) s_row[vx] = color;
       int mx = (int)left_x - j; if (mx >= 0) s_row[mx] = color;
     }
     tft.setAddrWindow(0, plotY, 240, 1);
     tft.pushColors(s_row, 240);
-  } else {
-    for (int j = 0; j < samples >> 1; j++) {
-      int k = (int)(vReal[j] / attenuation);
-      if (k > max_k) max_k = k;
-    }
   }
 
   unsigned int area_graph_x_offset = 120;
@@ -779,13 +785,8 @@ bool do_sampling_FFT() {
   tft.fillRect(area_graph_x_offset, area_graph_y_offset, (samples >> 1),
                area_graph_height, TFT_BLACK);
   for (int j = 0; j < samples >> 1; j++) {
-    int k = (int)(vReal[j] / attenuation);
-    if (k < 0) k = 0;
-    if (k > 127) k = 127;
-    unsigned int color = palette_lut[k];
-    int current_y = (int)area_graph_height
-                    - (int)::map(k, 0, 127, 0, (int)area_graph_height)
-                    + (int)area_graph_y_offset;
+    unsigned int color = palette_lut[s_k[j]];
+    int current_y = s_areaY[j];
     unsigned int x = area_graph_x_offset + j;
     if (j > 0 && x <= 240) {
       tft.fillTriangle(x - 1, area_graph_y_offset + area_graph_height, x,
@@ -804,13 +805,8 @@ bool do_sampling_FFT() {
   tft.fillRect((unsigned)area_graph_x_offset_flipped, area_graph_y_offset,
                area_graph_width, area_graph_height, TFT_BLACK);
   for (int j = 0; j < samples >> 1; j++) {
-    int k = (int)(vReal[j] / attenuation);
-    if (k < 0) k = 0;
-    if (k > 127) k = 127;
-    unsigned int color = palette_lut[k];
-    int current_y = (int)area_graph_height
-                    - (int)::map(k, 0, 127, 0, (int)area_graph_height)
-                    + (int)area_graph_y_offset;
+    unsigned int color = palette_lut[s_k[j]];
+    int current_y = s_areaY[j];
     unsigned int x = (unsigned)area_graph_x_offset_flipped + area_graph_width - j - 1;
     if (j > 0) {
       tft.fillTriangle(x + 1, area_graph_y_offset + area_graph_height, x,
@@ -1152,7 +1148,7 @@ void ptmSetup() {
     palette_green[i] = 0;
     palette_blue[i] = 63 - i;
   }
-#if ESP32DIV_FFT_PALETTE_SIZE > 64
+#if MORTALDIV_FFT_PALETTE_SIZE > 64
   for (int i = 64; i < 96; i++) {
     palette_red[i] = 31;
     palette_green[i] = (i - 64) * 2;
@@ -1925,7 +1921,7 @@ static int deauthVisibleLines() {
   return min(DEAUTH_TERM_CAPACITY, wifiMaxLinesInZone(45, LINE_HEIGHT));
 }
 
-#define MAX_NETWORKS ESP32DIV_MAX_WIFI_NETWORKS
+#define MAX_NETWORKS MORTALDIV_MAX_WIFI_NETWORKS
 #define MAX_CHANNELS 14
 #define MAX_SSID_LENGTH 8
 
@@ -3715,7 +3711,7 @@ void loadSSID() {
     if (c == 0) break;
     savedSSID += c;
   }
-  if (savedSSID.length() > 0 && savedSSID != "ESP32DIV_AP") {
+  if (savedSSID.length() > 0 && savedSSID != "MORTALDIV_AP") {
     // Mark 1.34: pre-rename saved default migrates to MortalDIV_AP below;
     // a user-chosen SSID is kept as-is.
     savedSSID.toCharArray(custom_ssid, 32);
@@ -5022,7 +5018,7 @@ void resetWifi() {
     WiFi.mode(WIFI_OFF);
     delay(120);
     WiFi.mode(WIFI_AP);
-    WiFi.softAP("ESP32-DIV", "deauth123", selectedChannel > 0 ? selectedChannel : 1);
+    WiFi.softAP("Mortal-DIV", "deauth123", selectedChannel > 0 ? selectedChannel : 1);
     delay(120);
     packet_count = 0;
     success_count = 0;
@@ -5404,8 +5400,8 @@ void deautherLoop() {
             if (new_channel != selectedChannel) {
                 selectedChannel = new_channel;
                 wifi_config_t ap_config = {0};
-                strncpy((char*)ap_config.ap.ssid, "ESP32-DIV", sizeof(ap_config.ap.ssid));
-                ap_config.ap.ssid_len = strlen("ESP32-DIV");
+                strncpy((char*)ap_config.ap.ssid, "Mortal-DIV", sizeof(ap_config.ap.ssid));
+                ap_config.ap.ssid_len = strlen("Mortal-DIV");
                 strncpy((char*)ap_config.ap.password, "deauth123", sizeof(ap_config.ap.password));
                 ap_config.ap.authmode = WIFI_AUTH_WPA2_PSK;
                 ap_config.ap.ssid_hidden = 0;
@@ -5726,7 +5722,7 @@ void resetWifi() {
     WiFi.mode(WIFI_OFF);
     delay(120);
     WiFi.mode(WIFI_AP);
-    WiFi.softAP("ESP32-DIV", "deauth123", selectedChannel > 0 ? selectedChannel : 1);
+    WiFi.softAP("Mortal-DIV", "deauth123", selectedChannel > 0 ? selectedChannel : 1);
     delay(120);
     packet_count = 0;
     success_count = 0;
@@ -6106,8 +6102,8 @@ void probeRequestFloodLoop() {
             if (new_channel != selectedChannel) {
                 selectedChannel = new_channel;
                 wifi_config_t ap_config = {0};
-                strncpy((char*)ap_config.ap.ssid, "ESP32-DIV", sizeof(ap_config.ap.ssid));
-                ap_config.ap.ssid_len = strlen("ESP32-DIV");
+                strncpy((char*)ap_config.ap.ssid, "Mortal-DIV", sizeof(ap_config.ap.ssid));
+                ap_config.ap.ssid_len = strlen("Mortal-DIV");
                 strncpy((char*)ap_config.ap.password, "deauth123", sizeof(ap_config.ap.password));
                 ap_config.ap.authmode = WIFI_AUTH_WPA2_PSK;
                 ap_config.ap.ssid_hidden = 0;
@@ -10378,7 +10374,7 @@ void drawMenu() {
   tft.setCursor(10, BUTTON2_Y + 32);
   tft.print("Repo: "); tft.println(GITHUB_OTA_REPO);
   tft.setCursor(10, BUTTON2_Y + 46);
-  tft.print("Running: "); tft.println(ESP32DIV_VERSION);
+  tft.print("Running: "); tft.println(MORTALDIV_VERSION);
 
   if (featureHasTouchNavBar()) {
     fwUpdateNavLabels("Exit", nullptr, nullptr, nullptr, nullptr);
@@ -11013,10 +11009,10 @@ static bool fwConnectWifi() {
   return true;
 }
 
-static void fwOtaLine(int y, const String& s, uint16_t col = TFT_WHITE) {
+static void fwOtaLine(int y, const char* s, uint16_t col = TFT_WHITE) {
   tft.fillRect(10, y, 220, 12, TFT_BLACK);
   tft.setTextSize(1); tft.setTextColor(col, FEATURE_BG);
-  tft.setCursor(10, y); tft.println(s);
+  tft.setCursor(10, y); tft.println(s ? s : "");
 }
 
 // Extract a comparable Mark version from text like "mark-1.0.1" /
@@ -11043,7 +11039,7 @@ static int fwParseMarkVersion(const String& s) {
       pos++;
       while (pos < len && isDigit(s[pos])) patch = patch * 10 + (s[pos++] - '0');
     }
-    if (minor > 99 || patch > 99) return -1;  // would collide in encoding
+    if (major > 99 || minor > 99 || patch > 99) return -1;  // would collide in encoding
     return major * 10000 + minor * 100 + patch;
   }
   return -1;
@@ -11059,7 +11055,7 @@ void performGitHubOTAUpdate() {
     delay(2500); WiFi.disconnect(); drawMenu(); return;
   }
   fwOtaLine(90, "Checking GitHub release...");
-  fwOtaLine(104, String(GITHUB_OTA_REPO), UI_DIM_TEXT);
+  fwOtaLine(104, GITHUB_OTA_REPO, UI_DIM_TEXT);
 
   WiFiClientSecure client;
   extern const uint8_t x509_crt_bundle_start[] asm("_binary_x509_crt_bundle_start");
@@ -11078,7 +11074,7 @@ void performGitHubOTAUpdate() {
     http.addHeader("Accept", "application/vnd.github+json");
     const int code = http.GET();
     if (code != 200) {
-      fwOtaLine(120, "X GitHub HTTP " + String(code), UI_WARN);
+      { char b[40]; snprintf(b, sizeof(b), "X GitHub HTTP %d", code); fwOtaLine(120, b, UI_WARN); }
       fwOtaLine(134, code == 404 ? "No release yet / repo?" : "Check repo in ota_config.h", UI_DIM_TEXT);
       soundPlay(SoundFx::Error);
       http.end(); delay(2500); WiFi.disconnect(); drawMenu(); return;
@@ -11157,7 +11153,11 @@ void performGitHubOTAUpdate() {
           } else if (bestKind == 3 && !curName.isEmpty()) curDigest = val;
           else if (bestKind == 4 && assetUrl.isEmpty() &&
                    curName.indexOf(GITHUB_OTA_ASSET_MATCH) >= 0 &&
-                   val.indexOf(GITHUB_OTA_ASSET_MATCH) >= 0) {
+                   curName.endsWith(".app.bin") &&
+                   val.indexOf(GITHUB_OTA_ASSET_MATCH) >= 0 &&
+                   val.indexOf(".app.bin") >= 0) {
+            // Exact board asset only (NM-CYD-C5 app.bin): a release
+            // carrying another board's .app.bin must never install.
             assetUrl = val;
             assetSize = curSize;
             assetDigest = curDigest;
@@ -11172,16 +11172,39 @@ void performGitHubOTAUpdate() {
     http.end();
   }
   if (tag.isEmpty() || assetUrl.isEmpty()) {
-    fwOtaLine(120, "X No .app.bin asset found", UI_WARN);
-    fwOtaLine(134, "Publish release asset first", UI_DIM_TEXT);
+    fwOtaLine(120, "X No NM-CYD-C5 app.bin", UI_WARN);
+    fwOtaLine(134, "Publish board asset first", UI_DIM_TEXT);
     soundPlay(SoundFx::Error);
     delay(2500); WiFi.disconnect(); drawMenu(); return;
   }
   const int remoteMark = fwParseMarkVersion(tag);
-  const int localMark = fwParseMarkVersion(String(ESP32DIV_VERSION));
-  fwOtaLine(120, "Latest: " + tag, TFT_GREEN);
-  fwOtaLine(134, String("Running: ") + ESP32DIV_VERSION);
-  if (remoteMark >= 0 && localMark >= 0 && remoteMark < localMark) {
+  const int localMark = fwParseMarkVersion(String(MORTALDIV_VERSION));
+  if (remoteMark < 0 || localMark < 0) {
+    // Fail-safe: an unparseable tag/version must never look like an
+    // update (previously it fell through to "Update available!").
+    fwOtaLine(120, "X Bad release version tag", UI_WARN);
+    fwOtaLine(134, tag.c_str(), UI_DIM_TEXT);
+    soundPlay(SoundFx::Error);
+    delay(2500); WiFi.disconnect(); drawMenu(); return;
+  }
+  {
+    // Fail-closed digest: GitHub must provide sha256:<64 hex> for
+    // the asset. No digest = no install (previously the image was
+    // flashed unverified when the digest field was absent).
+    bool digestOk = assetDigest.startsWith("sha256:") && assetDigest.length() == 71;
+    if (digestOk) {
+      for (int i = 7; i < 71; i++) if (!isxdigit((unsigned char)assetDigest[i])) digestOk = false;
+    }
+    if (!digestOk) {
+      fwOtaLine(120, "X No SHA256 digest", UI_WARN);
+      fwOtaLine(134, "Refusing unverified OTA", UI_DIM_TEXT);
+      soundPlay(SoundFx::Error);
+      delay(2500); WiFi.disconnect(); drawMenu(); return;
+    }
+  }
+  { char b[48]; snprintf(b, sizeof(b), "Latest: %s", tag.c_str()); fwOtaLine(120, b, TFT_GREEN); }
+  fwOtaLine(134, "Running: " MORTALDIV_VERSION);
+  if (remoteMark < localMark) {
     fwOtaLine(152, "Release is older. No install.", UI_WARN);
     soundPlay(SoundFx::Error);
     delay(2000); WiFi.disconnect(); drawMenu(); return;
@@ -11209,7 +11232,7 @@ void performGitHubOTAUpdate() {
   http.addHeader("User-Agent", "Mortal-DIV");
   const int code = http.GET();
   if (code != 200) {
-    fwOtaLine(200, "X Download HTTP " + String(code), UI_WARN);
+    { char b[40]; snprintf(b, sizeof(b), "X Download HTTP %d", code); fwOtaLine(200, b, UI_WARN); }
     soundPlay(SoundFx::Error);
     http.end(); delay(2500); WiFi.disconnect(); drawMenu(); return;
   }
@@ -11281,13 +11304,13 @@ void performGitHubOTAUpdate() {
       const int pct = (int)(done * 100 / assetSize);
       if (pct != lastPct) {
         lastPct = pct;
-        fwOtaLine(204, "Progress: " + String(pct) + "%");
+        { char b[24]; snprintf(b, sizeof(b), "Progress: %d%%", pct); fwOtaLine(204, b); }
         tft.drawRect(10, 220, 220, 12, UI_LINE);
         tft.fillRect(11, 221, (218 * pct) / 100, 10, GREEN);
       }
     } else if (done / 65536 != lastKbShown) {
       lastKbShown = done / 65536;
-      fwOtaLine(204, "Downloaded: " + String((unsigned)(done / 1024)) + " KB");
+      { char b[32]; snprintf(b, sizeof(b), "Downloaded: %u KB", (unsigned)(done / 1024)); fwOtaLine(204, b); }
     }
     if (assetSize && done >= assetSize) break;
   }
@@ -11304,20 +11327,18 @@ void performGitHubOTAUpdate() {
     fwOtaLine(240, "X Incomplete download", UI_WARN);
     Update.abort(); delay(2500); WiFi.disconnect(); drawMenu(); return;
   }
-  { // Verify GitHub asset digest (sha256:...) when provided.
+  { // Verify GitHub asset digest (required, checked before download).
     uint8_t hash[32];
     mbedtls_sha256_finish(&shaCtx, hash);
     mbedtls_sha256_free(&shaCtx);
-    if (assetDigest.startsWith("sha256:")) {
-      char hex[65];
-      for (int i = 0; i < 32; i++) snprintf(hex + i * 2, 3, "%02x", hash[i]);
-      if (!assetDigest.substring(7).equalsIgnoreCase(hex)) {
-        fwOtaLine(240, "X SHA256 mismatch!", UI_WARN);
-        Serial.printf("[ota] sha256 mismatch got=%s want=%s\n", hex, assetDigest.c_str());
-        Update.abort(); delay(2500); WiFi.disconnect(); drawMenu(); return;
-      }
-      Serial.println("[ota] sha256 verified");
+    char hex[65];
+    for (int i = 0; i < 32; i++) snprintf(hex + i * 2, 3, "%02x", hash[i]);
+    if (!assetDigest.substring(7).equalsIgnoreCase(hex)) {
+      fwOtaLine(240, "X SHA256 mismatch!", UI_WARN);
+      Serial.printf("[ota] sha256 mismatch got=%s want=%s\n", hex, assetDigest.c_str());
+      Update.abort(); delay(2500); WiFi.disconnect(); drawMenu(); return;
     }
+    Serial.println("[ota] sha256 verified");
   }
   if (!Update.end(true)) {
     fwOtaLine(240, "X Finalize failed", UI_WARN);
