@@ -1,5 +1,5 @@
 #ifdef MINIMAL_BUILD
-/* ESP32-DIV Mark 1.8 MINIMAL bisect build — NM-CYD-C5.
+/* Mortal DIV Mark 1.8 MINIMAL bisect build — NM-CYD-C5.
  * Same platform/board/libs/flags/partitions/merge as the DIV build, but
  * NO DIV globals/feature code: Serial + tft.init + red splash + touch
  * read loop only. Red screen + text = platform/display path proven,

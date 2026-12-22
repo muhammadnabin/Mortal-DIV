@@ -17,7 +17,9 @@
 #ifndef GITHUB_OTA_REPO
 #define GITHUB_OTA_REPO "muhammadnabin/Mortal-DIV" // Mark 1.34
 #endif
-/* Asset file name must contain this substring. */
+/* Exact board asset: file name must contain this board token AND
+ * end in .app.bin (checked in wifi.cpp). Another board's app.bin
+ * in the same release is never selected. */
 #ifndef GITHUB_OTA_ASSET_MATCH
-#define GITHUB_OTA_ASSET_MATCH ".app.bin"
+#define GITHUB_OTA_ASSET_MATCH "NM-CYD-C5"
 #endif

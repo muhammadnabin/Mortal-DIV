@@ -19,7 +19,7 @@ namespace IRUniversalController {
 }
 
 // Mark 1.34: standalone IR-menu feature "Mortal TV-B-Gone", listed
-// below Universal Controller (menu wiring in ESP32-DIV.ino). Not
+// below Universal Controller (menu wiring in Mortal-DIV.ino). Not
 // inside Universal Remote anymore.
 namespace IRMortalTvBgone {
   void setup();

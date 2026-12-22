@@ -3279,7 +3279,7 @@ void loop() {
 
 // ================= Mark 1.34 Mortal TV-B-Gone =================
 // Standalone IR-menu feature (menu entry "Mortal TV-B-Gone", below
-// Universal Controller -- wiring lives in ESP32-DIV.ino, which calls
+// Universal Controller -- wiring lives in Mortal-DIV.ino, which calls
 // IRMortalTvBgone::setup()/loop()/exit() like the other IR features).
 // It is NO longer inside Universal Remote (Mark 1.33 toolbar icon and
 // its tap handler were removed from IRUniversalController).
