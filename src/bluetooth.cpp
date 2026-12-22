@@ -41,6 +41,28 @@ static int bleContentBottom() {
   return featureHasTouchNavBar() ? touchNavContentBottomY() : kBleScreenH;
 }
 
+/* Advertised name with shortened-name fallback: many devices send
+ * only AD type 0x08 (shortened local name), often in the scan
+ * response, and NimBLE getName() then returns empty -> the list
+ * showed "Unknown"/manufacturer labels for named devices. Order:
+ * complete name (getName / 0x09), then shortened (0x08). Non-
+ * printable bytes are dropped so a junk payload cannot break the
+ * list rendering. Returns empty only when truly nameless. */
+static std::string bleAdvertisedName(const BLEAdvertisedDevice* d) {
+  if (!d) return std::string();
+  std::string n = d->getName();
+  if (n.empty()) n = d->getPayloadByType(0x09); // complete local name
+  if (n.empty()) n = d->getPayloadByType(0x08); // shortened local name
+  std::string out;
+  out.reserve(n.size());
+  for (char c : n) {
+    const unsigned char u = (unsigned char)c;
+    if (u >= 32 && u <= 126) out += c;
+  }
+  while (!out.empty() && out.back() == ' ') out.pop_back();
+  return out;
+}
+
 /* Mark 1.34: BLE stack is init-once, never deinited. Mark 1.33
  * deinited (clearAll=false) on every BLE feature exit; on the C5
  * (IDF5) that stops/deinits the NimBLE host task while the
@@ -191,7 +213,7 @@ static bool ensureBleStackReadyInternal(bool wifiOffFirst,
   }
 #endif
   BLEDevice::setScanDuplicateCacheResetTime(10); // pre-init: dup cache self-heals
-  s_bleStackReady = BLEDevice::init(ESP32DIV_NAME); // Mark 1.30 honour result
+  s_bleStackReady = BLEDevice::init(MORTALDIV_NAME); // Mark 1.30 honour result
   if (!s_bleStackReady) { Serial.println("[ble] init FAILED"); return false; }
   s_bleStackGeneration++; // REAUDIT 11: host state is fresh again
   bleResetAdvertisingAfterInit(); // REAUDIT 32: kill auto-restarted stale adv
@@ -3491,7 +3513,7 @@ void exit() {
 
 namespace BleJammer {
 
-RF24 radio1(CE_PIN_1, CSN_PIN_1, 16000000); // REAUDIT 51: radio2/3 dead (1 physical nRF24)
+RF24 radio1(CE_PIN_1, CSN_PIN_1, 8000000); // nRF24L01+ SPI max 10 MHz; 8 MHz on shared bus (1 physical nRF24)
 
 enum OperationMode { BLE_MODULE, Bluetooth_MODULE };
 OperationMode currentMode = BLE_MODULE;
@@ -3853,7 +3875,7 @@ static void bleSnapshotResults(BLEScanResults& r) {
       for (size_t k = 0; k < md.size() && pos + 3 < sizeof(s.mfr); k++)
         pos += (size_t)snprintf(s.mfr + pos, sizeof(s.mfr) - pos, "%02X", (uint8_t)md[k]);
     }
-    const std::string nm = d->getName();
+    const std::string nm = bleAdvertisedName(d); // incl. shortened-name (0x08) fallback
     if (!nm.empty()) {
       snprintf(s.name, sizeof(s.name), "%s", nm.c_str());
     } else if (company != 0xFFFF) {
@@ -4082,6 +4104,22 @@ static void ensureBleInit(bool featureEntry = true) {
  * on the same task that enters features. Never blocks the menu. */
 static uint32_t s_bgBleNextMs = 0;
 static uint32_t s_bgBleStartMs = 0;
+/* Bounded BLE failure: init/configure/start failures used to retry
+ * forever in the BLE phase, so the sequential Auto Scan never
+ * returned to the WiFi phase. After kBgBleMaxFails consecutive
+ * failures, hand over to the next phase (15 s pause -> WiFi); the
+ * BLE half is retried on its next turn, not in a tight loop. */
+static uint8_t s_bgBleFailCount = 0;
+static constexpr uint8_t kBgBleMaxFails = 3;
+static void bgBleNoteFailure(uint32_t now, uint32_t retryMs) {
+  if (++s_bgBleFailCount >= kBgBleMaxFails) {
+    s_bgBleFailCount = 0;
+    Serial.println("[ble] bg scan failed repeatedly, next Auto Scan phase");
+    autoScanBleFinished(); // 15 s pause, then WiFi again
+  } else {
+    s_bgBleNextMs = now + retryMs;
+  }
+}
 void backgroundTick() {
   /* Sequential Auto Scan (Mark 1.0.0): WiFi -> BLE -> 15 s pause.
    * No idle/alternation gates. Background init only with WiFi
@@ -4100,7 +4138,7 @@ void backgroundTick() {
     if (!bleScan) {
       s_bgBleAsync = false;
       bgBleScanRunning = false;
-      s_bgBleNextMs = now + 2000;
+      bgBleNoteFailure(now, 2000);
       return;
     }
     if (!bleScan->isScanning()) {
@@ -4137,17 +4175,18 @@ void backgroundTick() {
     delay(30);
   }
   ensureBleInit(false);
-  if (!bleInitDone || !bleScan) { s_bgBleNextMs = now + 5000; return; }
-  if (!configureBleScan()) { s_bgBleNextMs = now + 2000; return; }
+  if (!bleInitDone || !bleScan) { bgBleNoteFailure(now, 5000); return; }
+  if (!configureBleScan()) { bgBleNoteFailure(now, 2000); return; }
   bgBleScanRunning = true;
   bleLiveCountReset();
   if (bleScan->start(2000, false)) {
+    s_bgBleFailCount = 0;
     s_bgBleAsync = true;
     s_bgBleStartMs = now;
     s_bgBleNextMs = now + 250;
   } else {
     bgBleScanRunning = false;
-    s_bgBleNextMs = now + 2000;
+    bgBleNoteFailure(now, 2000);
   }
 }
 
@@ -4743,7 +4782,7 @@ namespace Scanner {
 #define CSN NRF24_SCAN_CSN
 
 /* Mark 1.34: upstream factory geometry restored. Upstream
- * ESP32-DIV V2 Scanner is 128 channels / 128 bars in two 64-bar
+ * Reference V2 Scanner is 128 channels / 128 bars in two 64-bar
  * columns; Mark 1.33 cut it to 126/63+63 (shared.h, not editable
  * here) and the spectrum no longer looked factory (test note 3).
  * Local 128 overrides the shared 126 macros for this namespace
@@ -4802,11 +4841,14 @@ bool isSelectButtonPressed() {
 }
 
 byte getRegister(byte r) {
-  byte c;
+  // Transaction pins clock/mode per transfer (<=10 MHz nRF24 limit)
+  // instead of trusting whatever the shared SPI bus was left at.
+  SPI.beginTransaction(SPISettings(8000000, MSBFIRST, SPI_MODE0));
   digitalWrite(CSN, LOW);
   SPI.transfer(r & 0x1F);
-  c = SPI.transfer(0);
+  byte c = SPI.transfer(0);
   digitalWrite(CSN, HIGH);
+  SPI.endTransaction();
   return c;
 }
 
@@ -4815,11 +4857,13 @@ bool carrierDetected() {
 }
 
 void setRegister(byte r, byte v) {
-  // Mark 1.34: no RF_CH clamp -- upstream writes 0..127 as-is.
+  // No RF_CH clamp -- writes 0..127 as-is.
+  SPI.beginTransaction(SPISettings(8000000, MSBFIRST, SPI_MODE0));
   digitalWrite(CSN, LOW);
   SPI.transfer((r & 0x1F) | 0x20);
   SPI.transfer(v);
   digitalWrite(CSN, HIGH);
+  SPI.endTransaction();
 }
 
 void setChannel(uint8_t channel) {
@@ -5631,7 +5675,7 @@ void scannerSetup() {
 
   SPI.begin(NRF24_SPI_SCK, NRF24_SPI_MISO, NRF24_SPI_MOSI, NRF24_SPI_SS);
   SPI.setDataMode(SPI_MODE0);
-  SPI.setFrequency(10000000);
+  SPI.setFrequency(8000000); // nRF24L01+ max 10 MHz, margin on shared bus
   SPI.setBitOrder(MSBFIRST);
 
   pinMode(CE, OUTPUT);
@@ -5692,7 +5736,7 @@ void exit() {
 
 namespace ProtoKill {
 
-RF24 radio1(CE_PIN_1, CSN_PIN_1, 16000000); // REAUDIT 51: radio2/3 dead (1 physical nRF24)
+RF24 radio1(CE_PIN_1, CSN_PIN_1, 8000000); // nRF24L01+ SPI max 10 MHz; 8 MHz on shared bus (1 physical nRF24)
 
 enum OperationMode { BLE_MODULE, Bluetooth_MODULE, WiFi_MODULE, VIDEO_TX_MODULE, RC_MODULE, USB_WIRELESS_MODULE, ZIGBEE_MODULE, NRF24_MODULE };
 OperationMode currentMode = WiFi_MODULE;
@@ -6205,27 +6249,33 @@ static const uint8_t kPromiscAddr[5] = {0xAA, 0xAA, 0xAA, 0xAA, 0xAA};
 
 static byte esbGetRegister(byte r) {
   byte c;
+  SPI.beginTransaction(SPISettings(8000000, MSBFIRST, SPI_MODE0)); // nRF24 <=10 MHz
   digitalWrite(CSN, LOW);
   SPI.transfer(r & 0x1F);
   c = SPI.transfer(0);
   digitalWrite(CSN, HIGH);
+  SPI.endTransaction();
   return c;
 }
 
 static void esbSetRegister(byte r, byte v) {
+  SPI.beginTransaction(SPISettings(8000000, MSBFIRST, SPI_MODE0)); // nRF24 <=10 MHz
   digitalWrite(CSN, LOW);
   SPI.transfer((r & 0x1F) | 0x20);
   SPI.transfer(v);
   digitalWrite(CSN, HIGH);
+  SPI.endTransaction();
 }
 
 static void esbWriteRegMulti(uint8_t reg, const uint8_t* data, uint8_t len) {
+  SPI.beginTransaction(SPISettings(8000000, MSBFIRST, SPI_MODE0)); // nRF24 <=10 MHz
   digitalWrite(CSN, LOW);
   SPI.transfer((reg & 0x1F) | 0x20);
   for (uint8_t i = 0; i < len; i++) {
     SPI.transfer(data[i]);
   }
   digitalWrite(CSN, HIGH);
+  SPI.endTransaction();
 }
 
 static void esbDisable() {
@@ -6246,9 +6296,11 @@ static void esbPowerDown() {
 }
 
 static void esbFlushRx() {
+  SPI.beginTransaction(SPISettings(8000000, MSBFIRST, SPI_MODE0)); // nRF24 <=10 MHz
   digitalWrite(CSN, LOW);
   SPI.transfer(0xE2);
   digitalWrite(CSN, HIGH);
+  SPI.endTransaction();
 }
 
 static void esbInitRadioSpi() {
@@ -6258,7 +6310,7 @@ static void esbInitRadioSpi() {
   SPI.begin();
 #endif
   SPI.setDataMode(SPI_MODE0);
-  SPI.setFrequency(10000000);
+  SPI.setFrequency(8000000); // nRF24L01+ max 10 MHz, margin on shared bus
   SPI.setBitOrder(MSBFIRST);
 }
 
@@ -6637,12 +6689,14 @@ static bool esbRxAvailable() {
 
 static void esbReadPacket() {
   uint8_t payload[kEsbPayloadMax];
+  SPI.beginTransaction(SPISettings(8000000, MSBFIRST, SPI_MODE0)); // nRF24 <=10 MHz
   digitalWrite(CSN, LOW);
   SPI.transfer(0x61);
   for (int i = 0; i < kEsbPayloadMax; i++) {
     payload[i] = SPI.transfer(0xFF);
   }
   digitalWrite(CSN, HIGH);
+  SPI.endTransaction();
   esbSetRegister(_ESB_STATUS, 0x70);
 
   const int len = esbTrimPayloadLen(payload, kEsbPayloadMax);
@@ -6996,9 +7050,9 @@ static constexpr int kRpMaxCaptures = 8;
 static constexpr int kRpMaxSelLines = 8;
 static constexpr int kRpMaxLogLines = 10;
 #else
-static constexpr int kRpMaxCaptures = ESP32DIV_ESB_RP_CAPTURES;
-static constexpr int kRpMaxSelLines = ESP32DIV_ESB_RP_SEL_LINES;
-static constexpr int kRpMaxLogLines = ESP32DIV_ESB_RP_LOG_LINES;
+static constexpr int kRpMaxCaptures = MORTALDIV_ESB_RP_CAPTURES;
+static constexpr int kRpMaxSelLines = MORTALDIV_ESB_RP_SEL_LINES;
+static constexpr int kRpMaxLogLines = MORTALDIV_ESB_RP_LOG_LINES;
 #endif
 static constexpr int kRpStatusLines = 3;
 static constexpr int kRpSelVisible = 5;
@@ -7092,25 +7146,31 @@ static int rpSelEndY() { return kRpSelBoxTop + kRpSelBoxH - 2; }
 
 static byte rpGetRegister(byte r) {
   byte c;
+  SPI.beginTransaction(SPISettings(8000000, MSBFIRST, SPI_MODE0)); // nRF24 <=10 MHz
   digitalWrite(CSN, LOW);
   SPI.transfer(r & 0x1F);
   c = SPI.transfer(0);
   digitalWrite(CSN, HIGH);
+  SPI.endTransaction();
   return c;
 }
 
 static void rpSetRegister(byte r, byte v) {
+  SPI.beginTransaction(SPISettings(8000000, MSBFIRST, SPI_MODE0)); // nRF24 <=10 MHz
   digitalWrite(CSN, LOW);
   SPI.transfer((r & 0x1F) | 0x20);
   SPI.transfer(v);
   digitalWrite(CSN, HIGH);
+  SPI.endTransaction();
 }
 
 static void rpWriteRegMulti(uint8_t reg, const uint8_t* data, uint8_t len) {
+  SPI.beginTransaction(SPISettings(8000000, MSBFIRST, SPI_MODE0)); // nRF24 <=10 MHz
   digitalWrite(CSN, LOW);
   SPI.transfer((reg & 0x1F) | 0x20);
   for (uint8_t i = 0; i < len; i++) SPI.transfer(data[i]);
   digitalWrite(CSN, HIGH);
+  SPI.endTransaction();
 }
 
 static void rpDisable() { digitalWrite(CE, LOW); }
@@ -7126,21 +7186,25 @@ static void rpPowerDown() {
 }
 
 static void rpFlushRx() {
+  SPI.beginTransaction(SPISettings(8000000, MSBFIRST, SPI_MODE0)); // nRF24 <=10 MHz
   digitalWrite(CSN, LOW);
   SPI.transfer(0xE2);
   digitalWrite(CSN, HIGH);
+  SPI.endTransaction();
 }
 
 static void rpFlushTx() {
+  SPI.beginTransaction(SPISettings(8000000, MSBFIRST, SPI_MODE0)); // nRF24 <=10 MHz
   digitalWrite(CSN, LOW);
   SPI.transfer(0xE1);
   digitalWrite(CSN, HIGH);
+  SPI.endTransaction();
 }
 
 static void rpInitSpi() {
   SPI.begin(NRF24_SPI_SCK, NRF24_SPI_MISO, NRF24_SPI_MOSI, NRF24_SPI_SS);
   SPI.setDataMode(SPI_MODE0);
-  SPI.setFrequency(10000000);
+  SPI.setFrequency(8000000); // nRF24L01+ max 10 MHz, margin on shared bus
   SPI.setBitOrder(MSBFIRST);
 }
 
@@ -7464,10 +7528,12 @@ static void rpPollCapture() {
   uint8_t guard = 0;
   while (rpRxAvailable() && guard < 6) {
     uint8_t payload[kRpPayloadMax];
+    SPI.beginTransaction(SPISettings(8000000, MSBFIRST, SPI_MODE0)); // nRF24 <=10 MHz
     digitalWrite(CSN, LOW);
     SPI.transfer(0x61);
     for (int i = 0; i < kRpPayloadMax; i++) payload[i] = SPI.transfer(0xFF);
     digitalWrite(CSN, HIGH);
+    SPI.endTransaction();
     rpSetRegister(_RP_STATUS, 0x70);
 
     const int len = rpTrimLen(payload, kRpPayloadMax);
@@ -7491,10 +7557,12 @@ static void rpStepHop() {
 }
 
 static void rpWritePayload(const uint8_t* data, uint8_t len) {
+  SPI.beginTransaction(SPISettings(8000000, MSBFIRST, SPI_MODE0)); // nRF24 <=10 MHz
   digitalWrite(CSN, LOW);
   SPI.transfer(0xA0);
   for (uint8_t i = 0; i < len; i++) SPI.transfer(data[i]);
   digitalWrite(CSN, HIGH);
+  SPI.endTransaction();
   rpSetRegister(_RP_STATUS, 0x70);
   rpEnable();
   delayMicroseconds(15);
@@ -7933,27 +8001,33 @@ static int mjVisibleLogLines() {
 
 static byte mjGetRegister(byte r) {
   byte c;
+  SPI.beginTransaction(SPISettings(8000000, MSBFIRST, SPI_MODE0)); // nRF24 <=10 MHz
   digitalWrite(CSN, LOW);
   SPI.transfer(r & 0x1F);
   c = SPI.transfer(0);
   digitalWrite(CSN, HIGH);
+  SPI.endTransaction();
   return c;
 }
 
 static void mjSetRegister(byte r, byte v) {
+  SPI.beginTransaction(SPISettings(8000000, MSBFIRST, SPI_MODE0)); // nRF24 <=10 MHz
   digitalWrite(CSN, LOW);
   SPI.transfer((r & 0x1F) | 0x20);
   SPI.transfer(v);
   digitalWrite(CSN, HIGH);
+  SPI.endTransaction();
 }
 
 static void mjWriteRegMulti(uint8_t reg, const uint8_t* data, uint8_t len) {
+  SPI.beginTransaction(SPISettings(8000000, MSBFIRST, SPI_MODE0)); // nRF24 <=10 MHz
   digitalWrite(CSN, LOW);
   SPI.transfer((reg & 0x1F) | 0x20);
   for (uint8_t i = 0; i < len; i++) {
     SPI.transfer(data[i]);
   }
   digitalWrite(CSN, HIGH);
+  SPI.endTransaction();
 }
 
 static void mjDisable() { digitalWrite(CE, LOW); }
@@ -7969,15 +8043,17 @@ static void mjPowerDown() {
 }
 
 static void mjFlushRx() {
+  SPI.beginTransaction(SPISettings(8000000, MSBFIRST, SPI_MODE0)); // nRF24 <=10 MHz
   digitalWrite(CSN, LOW);
   SPI.transfer(0xE2);
   digitalWrite(CSN, HIGH);
+  SPI.endTransaction();
 }
 
 static void mjInitRadioSpi() {
   SPI.begin(NRF24_SPI_SCK, NRF24_SPI_MISO, NRF24_SPI_MOSI, NRF24_SPI_SS);
   SPI.setDataMode(SPI_MODE0);
-  SPI.setFrequency(10000000);
+  SPI.setFrequency(8000000); // nRF24L01+ max 10 MHz, margin on shared bus
   SPI.setBitOrder(MSBFIRST);
 }
 
@@ -8418,12 +8494,14 @@ static bool mjRxAvailable() {
 
 static void mjReadPacket() {
   uint8_t payload[kMjPayloadMax];
+  SPI.beginTransaction(SPISettings(8000000, MSBFIRST, SPI_MODE0)); // nRF24 <=10 MHz
   digitalWrite(CSN, LOW);
   SPI.transfer(0x61);
   for (int i = 0; i < kMjPayloadMax; i++) {
     payload[i] = SPI.transfer(0xFF);
   }
   digitalWrite(CSN, HIGH);
+  SPI.endTransaction();
   mjSetRegister(_MJ_STATUS, 0x70);
 
   const int len = mjTrimLen(payload, kMjPayloadMax);
@@ -8809,25 +8887,31 @@ static int injVisibleLogLines() {
 
 static byte injGetRegister(byte r) {
   byte c;
+  SPI.beginTransaction(SPISettings(8000000, MSBFIRST, SPI_MODE0)); // nRF24 <=10 MHz
   digitalWrite(CSN, LOW);
   SPI.transfer(r & 0x1F);
   c = SPI.transfer(0);
   digitalWrite(CSN, HIGH);
+  SPI.endTransaction();
   return c;
 }
 
 static void injSetRegister(byte r, byte v) {
+  SPI.beginTransaction(SPISettings(8000000, MSBFIRST, SPI_MODE0)); // nRF24 <=10 MHz
   digitalWrite(CSN, LOW);
   SPI.transfer((r & 0x1F) | 0x20);
   SPI.transfer(v);
   digitalWrite(CSN, HIGH);
+  SPI.endTransaction();
 }
 
 static void injWriteRegMulti(uint8_t reg, const uint8_t* data, uint8_t len) {
+  SPI.beginTransaction(SPISettings(8000000, MSBFIRST, SPI_MODE0)); // nRF24 <=10 MHz
   digitalWrite(CSN, LOW);
   SPI.transfer((reg & 0x1F) | 0x20);
   for (uint8_t i = 0; i < len; i++) SPI.transfer(data[i]);
   digitalWrite(CSN, HIGH);
+  SPI.endTransaction();
 }
 
 static void injDisable() { digitalWrite(CE, LOW); }
@@ -8843,21 +8927,25 @@ static void injPowerDown() {
 }
 
 static void injFlushRx() {
+  SPI.beginTransaction(SPISettings(8000000, MSBFIRST, SPI_MODE0)); // nRF24 <=10 MHz
   digitalWrite(CSN, LOW);
   SPI.transfer(0xE2);
   digitalWrite(CSN, HIGH);
+  SPI.endTransaction();
 }
 
 static void injFlushTx() {
+  SPI.beginTransaction(SPISettings(8000000, MSBFIRST, SPI_MODE0)); // nRF24 <=10 MHz
   digitalWrite(CSN, LOW);
   SPI.transfer(0xE1);
   digitalWrite(CSN, HIGH);
+  SPI.endTransaction();
 }
 
 static void injInitSpi() {
   SPI.begin(NRF24_SPI_SCK, NRF24_SPI_MISO, NRF24_SPI_MOSI, NRF24_SPI_SS);
   SPI.setDataMode(SPI_MODE0);
-  SPI.setFrequency(10000000);
+  SPI.setFrequency(8000000); // nRF24L01+ max 10 MHz, margin on shared bus
   SPI.setBitOrder(MSBFIRST);
 }
 
@@ -9109,10 +9197,12 @@ static bool injRxAvailable() {
 static void injPollScanPacket() {
   if (!injRxAvailable()) return;
   uint8_t payload[kInjPayloadMax];
+  SPI.beginTransaction(SPISettings(8000000, MSBFIRST, SPI_MODE0)); // nRF24 <=10 MHz
   digitalWrite(CSN, LOW);
   SPI.transfer(0x61);
   for (int i = 0; i < kInjPayloadMax; i++) payload[i] = SPI.transfer(0xFF);
   digitalWrite(CSN, HIGH);
+  SPI.endTransaction();
   injSetRegister(_INJ_STATUS, 0x70);
 
   // Reconstruct: addr = {prefix, 0x00, 0x00, p0, p1}, HID starts at p2
@@ -9235,10 +9325,12 @@ static bool injCharToHid(char c, uint8_t& modifier, uint8_t& key) {
 }
 
 static void injWritePayload(const uint8_t* data, uint8_t len) {
+  SPI.beginTransaction(SPISettings(8000000, MSBFIRST, SPI_MODE0)); // nRF24 <=10 MHz
   digitalWrite(CSN, LOW);
   SPI.transfer(0xA0);  // W_TX_PAYLOAD
   for (uint8_t i = 0; i < len; i++) SPI.transfer(data[i]);
   digitalWrite(CSN, HIGH);
+  SPI.endTransaction();
 
   injSetRegister(_INJ_STATUS, 0x70);
   // CE pulse to transmit
@@ -9674,7 +9766,7 @@ private:
     PendingAdv a{}; 
     strncpy(a.mac, d->getAddress().toString().c_str(), sizeof(a.mac)-1);
     a.rssi = d->getRSSI();
-    strncpy(a.name, d->getName().c_str(), sizeof(a.name)-1);
+    strncpy(a.name, bleAdvertisedName(d).c_str(), sizeof(a.name)-1);
     portENTER_CRITICAL(&pendingMux);
     int next = (pendingHead + 1) % kPendingMax;
     if (next != pendingTail) { pending[pendingHead] = a; pendingHead = next; }
@@ -9893,7 +9985,7 @@ private:
     if (isBLE) {
       device.mac = bleDevice->getAddress().toString().c_str();
       device.rssi = bleDevice->getRSSI();
-      device.deviceName = bleDevice->getName().c_str();
+      device.deviceName = bleAdvertisedName(bleDevice).c_str();
       device.serviceUUID = bleDevice->getServiceUUID().toString().c_str();
       String mfgData = bleDevice->getManufacturerData().c_str();
       checkBeaconSpoofing(device, mfgData, timestamp);

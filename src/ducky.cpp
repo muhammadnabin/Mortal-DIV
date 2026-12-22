@@ -15,7 +15,7 @@ extern PCF8574 pcf;
 
 extern bool feature_exit_requested;
 // Mark 1.33 (audit 26): Ducky is index 7 in bluetooth_page0_items
-// (ESP32-DIV.ino), but runBleDuckyFeature() hardcodes
+// (Mortal-DIV.ino), but runBleDuckyFeature() hardcodes
 // current_submenu_index = 5, so returning landed on Sniffer and the
 // next SELECT launched it. exit() below restores 7; harmless if
 // the .ino side is fixed to 7 as well.
