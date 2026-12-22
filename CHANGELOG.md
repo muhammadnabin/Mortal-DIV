@@ -1,5 +1,15 @@
 # Changelog — Mortal DIV
 
+## Mark 1.0.0 — RF433 watchdog fix (2026-12-22)
+
+- Entering RF433 restarted the device (task watchdog). Root cause:
+  manual/Bruce "M5 Pin 22/27" were used as raw GPIOs; on NM-CYD-C5
+  GPIO27 is the WS2812 LED, so the RCSwitch ISR stormed on LED/noise
+  edges while the feature loop never yielded. RF433 now uses the
+  HAT shared pair GPIO8 TX / GPIO9 RX (same as IR), arms the ISR
+  after drawing, detaches it on exit (GPIO9 restored as CS idle-high),
+  and the loop delays 5 ms per pass to feed the watchdog.
+
 ## Mark 1.0.0 — OTA TLS memory fix (2026-12-22)
 
 - GitHub OTA `TLS -0x7F00 SSL - Memory allocation failed` fix

@@ -5239,18 +5239,20 @@ void Loop() {
 }  // namespace jammingdetector
 
 /* RF433 (Switch 5): dedicated 433 MHz OOK/ASK module, separate from
- * the CC1101 SubGHz path. Official NM-RF-HAT manual: DIP5 = RF433,
- * TX = pin 22, RX = pin 27 (M5 RF433T/R style). NOTE discrepancy:
- * local IR pins are GPIO8/9 and CC1101 GDO0 is GPIO8, so 22/27 do
- * not match the local IR wiring; Nabin's HAT switch map is kept
- * as-is (1 IR, 2 PN532, 3 nRF24, 4 CC1101, 5 RF433, 6 NC) even
- * though the official manual lists a different DIP order.
- * Fixed-code capture/replay only; rolling code cannot be replayed. */
+ * the CC1101 SubGHz path. Manual/Bruce "M5 Pin 22/27" are logical
+ * M5Stack pin names, NOT NM-CYD-C5 GPIOs: on this board GPIO27 is
+ * the WS2812 LED and GPIO22 is not routed to the HAT. Arming the
+ * RCSwitch ISR on GPIO27 fired it on LED/noise edges (interrupt
+ * storm) and the tight feature loop never yielded -> task WDT
+ * restart on entry (Nabin hardware test 2026-12-22). The HAT DIP
+ * switch routes every module to the shared GPIO8/9 pair (IR TX8/
+ * RX9, CC1101 GDO0=8/CS=9, nRF CE8/CSN9), so RF433 uses TX=8,
+ * RX=9. Fixed-code capture/replay only; no rolling code. */
 namespace Rf433 {
 static RCSwitch s_rf;
 static bool s_armed = false, s_have = false, s_dirty = true;
 static uint32_t s_value = 0; static uint16_t s_bits = 0, s_proto = 0, s_pulse = 0;
-static constexpr int kTxPin = 22, kRxPin = 27;
+static constexpr int kTxPin = IR_TX_PIN, kRxPin = IR_RX_PIN; // GPIO8/9 on NM-CYD-C5
 static void draw() {
   subghzClearBody(FEATURE_BG);
   drawStatusBar(readBatteryVoltage(), true);
@@ -5285,10 +5287,13 @@ void setup() {
   setTouchButtonInputEnabled(true);
   setTouchNavLabels("Clear", "", "Exit", "Send", "");
   s_have = false; s_dirty = true;
+  if (s_armed) { s_rf.disableReceive(); s_armed = false; }
+  detachInterrupt(digitalPinToInterrupt(kRxPin));
   pinMode(kTxPin, INPUT);
-  pinMode(kRxPin, INPUT);
+  pinMode(kRxPin, INPUT_PULLUP);
+  draw();                       // TFT/touch first, ISR armed last
+  yield(); delay(10);
   s_rf.enableReceive(kRxPin); s_armed = true; s_rf.resetAvailable();
-  draw();
 }
 void loop() {
   if (feature_exit_requested || featureExitButtonPressed()) { feature_exit_requested = true; return; }
@@ -5314,16 +5319,20 @@ void loop() {
       s_rf.setRepeatTransmit(8);
       s_rf.send(s_value, s_bits);
       s_rf.disableTransmit(); pinMode(kTxPin, INPUT);
-      pinMode(kRxPin, INPUT); s_rf.enableReceive(kRxPin); s_armed = true; s_rf.resetAvailable();
+      pinMode(kRxPin, INPUT_PULLUP); yield(); s_rf.enableReceive(kRxPin); s_armed = true; s_rf.resetAvailable();
       soundPlay(SoundFx::Select);
     }
     subghzWaitNavRelease(BTN_UP);
   }
   if (s_dirty) draw();
+  delay(5);  // feed idle/task-WDT; RCSwitch ISR keeps capturing
 }
 void exit() {
   if (s_armed) { s_rf.disableReceive(); s_armed = false; }
+  detachInterrupt(digitalPinToInterrupt(kRxPin));
   s_rf.disableTransmit();
-  pinMode(kTxPin, INPUT); pinMode(kRxPin, INPUT);
+  pinMode(kTxPin, INPUT);              // GPIO8 shared module pin
+  pinMode(kRxPin, OUTPUT);             // GPIO9 = module CS, idle high
+  digitalWrite(kRxPin, HIGH);
 }
 }  // namespace Rf433

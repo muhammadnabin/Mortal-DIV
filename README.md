@@ -260,7 +260,7 @@ CC1101 SubGHz features will not work with the switch left on 5.
 
 ### 5. RF433 — 433 MHz OOK/ASK, **Switch 5**, direct from main menu
 
-Dedicated 433 MHz module (official manual: TX pin 22, RX pin 27).
+Dedicated 433 MHz module on Switch 5 (NM-CYD-C5 GPIO8 TX / GPIO9 RX via the HAT switch; manual "M5 Pin 22/27" are logical M5 names, not this board's GPIOs).
 Fixed-code capture/replay only: set Switch 5 ON, open **RF433**,
 hold a 433 MHz remote button to capture, tap **Send** to replay,
 **Clear** to listen again. Rolling code is not supported.
