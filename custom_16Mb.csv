@@ -1,0 +1,14 @@
+# Mark 1.30: NM-CYD-C5 16MB flash with real OTA slots.
+# Before: single factory app -> Arduino Update (SD/Web/GitHub OTA) had no
+# inactive partition to write to, so updates could never work.
+# app0 stays at 0x10000 (factory merge unchanged); NVS offset unchanged
+# (0x9000, shrunk 0x6000->0x5000 to fit otadata at 0xe000; settings are
+# also mirrored on SD, and NVS re-creates cleanly if it must).
+# SPIFFS was unused by the firmware, shrunk to make room for app1.
+# Name,     Type, SubType,   Offset,    Size,     Flags
+nvs,        data, nvs,       0x9000,    0x5000,
+otadata,    data, ota,       0xe000,    0x2000,
+app0,       app,  ota_0,     0x10000,   0x600000,
+app1,       app,  ota_1,     0x610000,  0x600000,
+spiffs,     data, spiffs,    0xC10000,  0x3E0000,
+coredump,   data, coredump,  0xFF0000,  0x10000,
