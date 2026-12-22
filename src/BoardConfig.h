@@ -1,10 +1,10 @@
 #pragma once
 
 // Select the hardware target.
-// Leave all lines commented to use the ESP32-DIV V2 wiring.
+// Leave all lines commented to use the legacy V2 wiring.
 
 // #define BOARD_CYD
-// #define BOARD_ESP32_DIV_V1
+// #define BOARD_LEGACY_V1
 #define BOARD_NM_CYD_C5 // Mark 1 port: NM-CYD-C5 + NM-RF-HAT
 
 // Set to 0 to hide the on-screen touch nav bar (5 footer buttons).
@@ -21,6 +21,6 @@
 //#define TOUCH_Y_MIN 240
 //#define TOUCH_Y_MAX 3800
 
-#if !defined(BOARD_ESP32_DIV_V2) && !defined(BOARD_CYD) && !defined(BOARD_ESP32_DIV_V1) && !defined(BOARD_NM_CYD_C5)
-#define BOARD_ESP32_DIV_V2
+#if !defined(BOARD_LEGACY_V2) && !defined(BOARD_CYD) && !defined(BOARD_LEGACY_V1) && !defined(BOARD_NM_CYD_C5)
+#define BOARD_LEGACY_V2
 #endif

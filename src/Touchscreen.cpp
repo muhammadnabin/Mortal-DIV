@@ -7,8 +7,8 @@
 
 extern TFT_eSPI tft;
 
-/* Mark 1.9: lazify reverted (see ESP32-DIV.ino) — plain globals again. */
-#if defined(BOARD_CYD) || defined(BOARD_ESP32_DIV_V1)
+/* Mark 1.9: lazify reverted (see Mortal-DIV.ino) — plain globals again. */
+#if defined(BOARD_CYD) || defined(BOARD_LEGACY_V1)
 // Dedicated VSPI bus for XPT2046 — must not share HSPI with TFT_eSPI on classic ESP32.
 #define TOUCH_SPI_BUS VSPI
 #elif defined(BOARD_NM_CYD_C5)
@@ -30,7 +30,7 @@ bool feature_active = false;
 static bool s_touchInitialized = false;
 
 #ifndef TOUCH_ROTATION
-#if defined(BOARD_ESP32_DIV_V2)
+#if defined(BOARD_LEGACY_V2)
 #define TOUCH_ROTATION 0
 #else
 #define TOUCH_ROTATION TFT_ROTATION

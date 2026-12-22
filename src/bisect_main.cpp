@@ -1,5 +1,5 @@
 #ifdef BISECT_BUILD
-/* ESP32-DIV Mark 1.10 BISECT builds — NM-CYD-C5.
+/* Mortal DIV Mark 1.10 BISECT builds — NM-CYD-C5.
  * Minimal display-first setup (proven path) + selected DIV translation
  * units linked in, so their global constructors / linked libs run, but
  * no DIV setup/menu code is called. If a variant shows the red splash,

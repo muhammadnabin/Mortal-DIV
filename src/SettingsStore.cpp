@@ -120,30 +120,48 @@ static bool ensureDir(const char* dirPath) {
  * when present; NVS is written on every save and after every SD load. */
 static bool settingsSaveNvs() {
   Preferences prefs;
-  if (!prefs.begin("esp32div", false)) return false;
+  // NVS namespace: Mortal DIV only. Renamed from the pre-rename
+  // namespace, so settings/touch calibration reset once on upgrade
+  // (SD /config/settings.json, when present, still loads).
+  if (!prefs.begin("mortaldiv", false)) return false;
   auto& s = g_settings;
-  prefs.putString("board", TOUCH_PROFILE_ID);
-  prefs.putUChar("schema", 3); // Mark 1.25 accent table
-  prefs.putUChar("brightness", s.brightness);
-  prefs.putUChar("theme", (uint8_t)s.theme);
-  prefs.putUChar("accent", s.accentColor);
-  prefs.putBool("neopixel", s.neopixelEnabled);
-  prefs.putUChar("neoBright", s.neopixelBrightness);
-  prefs.putBool("speaker", s.speakerEnabled);
-  prefs.putBool("autoWifi", s.autoWifiScan);
-  prefs.putBool("autoBle", s.autoBleScan);
-  prefs.putUShort("txMin", s.touchXMin);
-  prefs.putUShort("txMax", s.touchXMax);
-  prefs.putUShort("tyMin", s.touchYMin);
-  prefs.putUShort("tyMax", s.touchYMax);
-  prefs.putBool("tcal", g_touchCalibrated);
+  // Write only changed keys: settingsSave() runs on every Settings
+  // exit / SD load sync, and rewriting identical NVS values each
+  // time is pointless flash wear.
+  auto putStr = [&](const char* k, const char* v) {
+    if (prefs.getString(k, "") != v) prefs.putString(k, v);
+  };
+  auto putU8 = [&](const char* k, uint8_t v) {
+    if (!prefs.isKey(k) || prefs.getUChar(k, 0) != v) prefs.putUChar(k, v);
+  };
+  auto putBool = [&](const char* k, bool v) {
+    if (!prefs.isKey(k) || prefs.getBool(k, false) != v) prefs.putBool(k, v);
+  };
+  auto putU16 = [&](const char* k, uint16_t v) {
+    if (!prefs.isKey(k) || prefs.getUShort(k, 0) != v) prefs.putUShort(k, v);
+  };
+  putStr("board", TOUCH_PROFILE_ID);
+  putU8("schema", 3);
+  putU8("brightness", s.brightness);
+  putU8("theme", (uint8_t)s.theme);
+  putU8("accent", s.accentColor);
+  putBool("neopixel", s.neopixelEnabled);
+  putU8("neoBright", s.neopixelBrightness);
+  putBool("speaker", s.speakerEnabled);
+  putBool("autoWifi", s.autoWifiScan);
+  putBool("autoBle", s.autoBleScan);
+  putU16("txMin", s.touchXMin);
+  putU16("txMax", s.touchXMax);
+  putU16("tyMin", s.touchYMin);
+  putU16("tyMax", s.touchYMax);
+  putBool("tcal", g_touchCalibrated);
   prefs.end();
   return true;
 }
 
 static bool settingsLoadNvs() {
   Preferences prefs;
-  if (!prefs.begin("esp32div", true)) return false;
+  if (!prefs.begin("mortaldiv", true)) return false;
   if (!prefs.isKey("brightness")) {
     prefs.end();
     // Mark 1.22 schema v2 migration (fresh NVS): Matrix green defaults.
@@ -193,7 +211,7 @@ static bool settingsLoadNvs() {
  * sync below overwrite it with defaults). */
 static bool settingsLoadNvsTouchCalibrated() {
   Preferences prefs;
-  if (!prefs.begin("esp32div", true)) return false;
+  if (!prefs.begin("mortaldiv", true)) return false;
   bool ok = prefs.getString("board", "") == TOUCH_PROFILE_ID &&
             prefs.getBool("tcal", false);
   if (ok) {
@@ -220,7 +238,7 @@ void settingsLoadSpeakerEarly() {
   // Mark 1.32: also brightness/auto-scan so boot can ramp to the real
   // target (capped) instead of hardcoded 160 then an instant step.
   Preferences prefs;
-  if (!prefs.begin("esp32div", true)) return;
+  if (!prefs.begin("mortaldiv", true)) return;
   g_settings.speakerEnabled = prefs.getBool("speaker", g_settings.speakerEnabled);
   g_settings.brightness = prefs.getUChar("brightness", g_settings.brightness);
   g_settings.autoWifiScan = prefs.getBool("autoWifi", g_settings.autoWifiScan);
@@ -328,4 +346,96 @@ bool settingsSave() {
   bool ok = serializeJson(doc, f) > 0;
   f.close();
   return ok || nvsOk;
+}
+
+/* ---- SD export / import (Settings -> SD Backup) ----
+ * Export writes the current settings (incl. touch calibration for
+ * this board profile) to SETTINGS_EXPORT_PATH. Import parses and
+ * validates the whole file into temporaries first; current
+ * settings are touched only after every check passes, then the
+ * imported values are applied and saved to the primary SD file +
+ * NVS mirror. A missing/corrupt/foreign-board file changes
+ * nothing. */
+static bool settingsWriteJsonTo(const char* path) {
+  if (!ensureDir("/config")) {
+    sd_mounted = false;
+    if (!ensureDir("/config")) return false;
+  }
+  File f = SD.open(path, FILE_WRITE);
+  if (!f) return false;
+  auto& s = g_settings;
+  StaticJsonDocument<512> doc;
+  doc["board"]           = TOUCH_PROFILE_ID;
+  doc["schema"]          = 3;
+  doc["touchCalibrated"] = g_touchCalibrated;
+  doc["brightness"]      = s.brightness;
+  doc["theme"]           = (uint8_t)s.theme;
+  doc["accentColor"]     = s.accentColor;
+  doc["neopixelEnabled"] = s.neopixelEnabled;
+  doc["neopixelBrightness"] = s.neopixelBrightness;
+  doc["speakerEnabled"]  = s.speakerEnabled;
+  doc["autoWifiScan"]    = s.autoWifiScan;
+  doc["autoBleScan"]     = s.autoBleScan;
+  JsonObject t = doc.createNestedObject("touch");
+  t["xMin"] = s.touchXMin;
+  t["xMax"] = s.touchXMax;
+  t["yMin"] = s.touchYMin;
+  t["yMax"] = s.touchYMax;
+  bool ok = serializeJson(doc, f) > 0;
+  f.close();
+  return ok;
+}
+
+bool settingsExportToSd() {
+  sdRetryMount();
+  if (!mountSD()) return false;
+  return settingsWriteJsonTo(SETTINGS_EXPORT_PATH);
+}
+
+bool settingsImportFromSd() {
+  sdRetryMount();
+  if (!mountSD()) return false;
+  if (!SD.exists(SETTINGS_EXPORT_PATH)) return false;
+  File f = SD.open(SETTINGS_EXPORT_PATH, FILE_READ);
+  if (!f) return false;
+  StaticJsonDocument<512> doc;
+  DeserializationError err = deserializeJson(doc, f);
+  f.close();
+  if (err) return false;
+  if ((doc["schema"] | 0) < 1) return false;
+  // Validate into temporaries; apply only on full success.
+  AppSettings next = g_settings;
+  next.brightness = doc["brightness"] | next.brightness;
+  next.theme = Theme::Dark;
+  next.accentColor = accentPresetClamp(doc["accentColor"] | next.accentColor);
+  next.neopixelEnabled = doc["neopixelEnabled"] | next.neopixelEnabled;
+  next.neopixelBrightness = doc["neopixelBrightness"] | next.neopixelBrightness;
+  if (next.neopixelBrightness > 64) next.neopixelBrightness = 64;
+  next.speakerEnabled = doc["speakerEnabled"] | next.speakerEnabled;
+  next.autoWifiScan = doc["autoWifiScan"] | next.autoWifiScan;
+  next.autoBleScan = doc["autoBleScan"] | next.autoBleScan;
+  if (next.autoWifiScan != next.autoBleScan) {
+    const bool en = (next.autoWifiScan || next.autoBleScan);
+    next.autoWifiScan = en;
+    next.autoBleScan = en;
+  }
+  bool nextCal = g_touchCalibrated;
+  if (doc["touchCalibrated"] | false) {
+    // Calibration is board-specific: refuse a foreign profile's
+    // calibration rather than breaking touch.
+    if (strcmp(doc["board"] | "", TOUCH_PROFILE_ID) != 0) return false;
+    JsonObjectConst touch = doc["touch"];
+    if (touch.isNull()) return false;
+    const uint16_t x0 = touch["xMin"] | (uint16_t)0;
+    const uint16_t x1 = touch["xMax"] | (uint16_t)0;
+    const uint16_t y0 = touch["yMin"] | (uint16_t)0;
+    const uint16_t y1 = touch["yMax"] | (uint16_t)0;
+    if (!settingsTouchCalValid(x0, x1, y0, y1)) return false;
+    next.touchXMin = x0; next.touchXMax = x1;
+    next.touchYMin = y0; next.touchYMax = y1;
+    nextCal = true;
+  }
+  g_settings = next;
+  g_touchCalibrated = nextCal;
+  return settingsSave(); // primary SD file + NVS mirror
 }

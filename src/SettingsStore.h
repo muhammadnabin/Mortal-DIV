@@ -6,6 +6,9 @@
 #ifndef SETTINGS_PATH
 #define SETTINGS_PATH "/config/settings.json"
 #endif
+#ifndef SETTINGS_EXPORT_PATH
+#define SETTINGS_EXPORT_PATH "/config/settings-export.json"
+#endif
 
 struct AppSettings {
 
@@ -46,6 +49,10 @@ bool settingsLoad();
  * SD/settings load, so the boot-skull sound respects the toggle. */
 void settingsLoadSpeakerEarly();
 bool settingsSave();
+/* SD backup: export current settings to SETTINGS_EXPORT_PATH;
+ * import validates the whole file before applying anything. */
+bool settingsExportToSd();
+bool settingsImportFromSd();
 /* Mark 1.12 first-boot calibration: true only if a user calibration was
  * completed and saved for the current TOUCH_PROFILE_ID (explicit flag in
  * SD JSON + NVS, so a plain settings save of defaults never counts). */
