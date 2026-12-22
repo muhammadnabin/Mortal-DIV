@@ -112,6 +112,169 @@ time). The firmware names the exact switch number in its notifications.
 
 ---
 
+## 📱 App usage — every option, what it does, how to use it
+
+**Navigation:** the main menu shows 5 big rows at a time. Use the big
+**PREV / NEXT** buttons to move, **OPEN** (or tap a row) to enter, and
+the on-screen **Back / Exit** button to return. Swipe also works but is
+never required on this resistive display. Set the NM-RF-HAT switch
+**before** entering a feature — the firmware notification names the exact
+switch number. Header counts show live WiFi/BLE totals from Auto Scan.
+
+> Use attack/jam/spoof features only on devices and networks you own or
+> are authorised to test.
+
+### 1. WiFi — 2.4 + 5 GHz, no HAT switch (built-in ESP32-C5 radio)
+
+| Option | What it does | How to use |
+|---|---|---|
+| Packet Monitor | Live WiFi packet activity on a channel, spectrum **exactly as official ESP32-DIV V2** (mirrored waterfall + area graph) | Pick channel with Ch−/Ch+, watch Packet count + spectrum, Exit to stop |
+| Beacon Spammer | Broadcasts many fake WiFi network names (beacons) | Start, watch sent count, Stop/Exit |
+| WiFi Deauther | Sends deauthentication frames to a selected network/client | Scan, select target, start, stop. ⚠️ AP-start path unchanged, may not start correctly — see limits |
+| Probe Request Flood | Floods probe requests with random SSIDs | Start, Stop/Exit. ⚠️ Same AP-start limit as above |
+| Deauth Detector | Listens for deauth frames and alerts on attacks nearby | Leave running; alert + count shown when detected |
+| WiFi Scanner | Lists nearby APs on 2.4 + 5 GHz with channel/RSSI/security | Scan, scroll list, tap for details, rescan |
+| Captive Portal | Hosts a portal AP + page for authorised testing | Configure SSID, start portal, view connected clients/log, stop |
+| Hidden SSID Revealer | Reveals hidden network names from probe responses | Scan and wait for hidden SSIDs to be unmasked |
+| WPS Scanner | Finds APs advertising WPS | Scan, review WPS-enabled list |
+| ARP Scanner | Discovers hosts on the connected local network | Join network first if prompted, scan, review IP/MAC list |
+| Karma Attack | Answers probe requests by impersonating remembered SSIDs | Start, watch clients, stop. Authorised testing only |
+
+### 2. Bluetooth — BLE, no HAT switch (built-in BLE 5.3)
+
+| Option | What it does | How to use |
+|---|---|---|
+| BLE Jammer | 2.4 GHz interference aimed at BLE channels (uses nRF24, **Switch 3**) | Set Switch 3, start, Exit stops instantly. One nRF24 = weaker |
+| BLE Spoofer | Advertises spoofed BLE device identities | Pick profile, start advertising, stop |
+| Sour Apple | Apple proximity-pairing popup spam (authorised testing) | Start, stop with Exit |
+| AirTag Spoofer | Advertises a fake AirTag-style beacon | Start/stop advertising |
+| AirTag Sniffer | Detects AirTag / Find My style beacons nearby | Scan, review detected tags + RSSI |
+| Sniffer | Raw BLE advertisement sniffer | Scan, review live advertisements |
+| BLE Scanner | Lists BLE devices with real names / manufacturer labels + RSSI | Scan, scroll, tap device for details; header count updates |
+| BLE Rubber Ducky | BLE HID keyboard payloads (Ducky scripts from SD) | Pair from target, pick script, run. Own devices only |
+| Skimmer Detect | Flags known Bluetooth skimmer signatures (e.g. HC-05 style) | Scan near pumps/terminals, review flagged devices |
+
+### 3. 2.4GHz — nRF24, **Switch 3**
+
+| Option | What it does | How to use |
+|---|---|---|
+| Scanner | 128-channel 2.4 GHz spectrum/channel activity (upstream graph) | Watch channel bars, Exit to stop |
+| Proto Kill | Protocol-aware 2.4 GHz disruption (one radio = weaker) | Start, Exit stops |
+| ESB Sniffer | Sniffs Enhanced ShockBurst packets (mice/keyboards/drones) | Scan, review captured addresses/payloads |
+| ESB Replay | Replays captured ESB packets | Capture first, select packet, replay |
+| MouseJack Scan | Finds vulnerable wireless mouse/keyboard dongles | Scan, review found devices |
+| MouseJack Inject | Injects keystrokes into a found vulnerable dongle | Select device, pick payload, inject. Own devices only |
+
+### 4. SubGHz — CC1101, **Switch 4** (separate 433 MHz RF module is Switch 5)
+
+The NM-RF-HAT carries **two different RF paths side by side**: the
+**CC1101** transceiver (Switch 4, multi-band SubGHz) and a **separate
+433 MHz RF module** (Switch 5). They are not the same module — set the
+switch for the path you want before entering.
+
+| Option | What it does | How to use |
+|---|---|---|
+| Replay Attack | Capture a fixed-code SubGHz remote signal, then replay it; bigger spectrum waterfall | Set frequency (e.g. 434.42 MHz), hold remote button to capture, tap **SEND** to replay, Freq−/Freq+ to tune |
+| SubGHz Jammer | Continuous SubGHz carrier on a chosen frequency, preset chips incl. 434.42 MHz | Pick frequency/mode, GRAB/start, Exit stops TX instantly |
+| De Bruijn / Brute | Brute-force fixed-code sequences (bits/pulse/protocol/count configurable) | Set freq/bits/pulse/protocol, start, stop any time |
+| Jamming Detector | Auto-scans frequencies and alerts on sustained jamming (red alert, no fixed frequency) | Leave running; it calibrates, then shows freq/RSSI/duty on detection |
+| Saved Profile | Saved SubGHz captures/profiles to re-send | Pick profile, send, or delete |
+
+### 5. IR Remote — **Switch 1**
+
+| Option | What it does | How to use |
+|---|---|---|
+| Record | Learn an IR remote button | Point remote at receiver, press button, name/save |
+| Saved Profile | Send previously recorded IR codes | Pick profile/button, tap to send |
+| Universal Controller | Built-in universal remote code sets (TV/AC/etc.) | Pick device type/brand, use on-screen buttons |
+| Mortal TV-B-Gone | See below — also inside IR menu | — |
+
+### 6. Mortal TV-B-Gone — **Switch 1**, direct from main menu
+
+Sweeps **1,630 worldwide TV power on/off IR codes** (common brands
+first, safe ~210 ms gap so no TV misses). **Quick** = most common codes,
+**Full** = all sendable codes, **By Brand** = pick one of 32 brands.
+Progress shows x/total + brand/model + ETA. **Tap anywhere to STOP the
+moment the TV reacts** — a power toggle sent twice can turn it back on.
+Separate project: [Mortal-TV-B-Gone](https://github.com/muhammadnabin/Mortal-TV-B-Gone).
+
+### 7. RFID / NFC — PN532, **Switch 2**
+
+| Option | What it does | How to use |
+|---|---|---|
+| Card Reader | Read card UID/type/data | Hold card to PN532, read result |
+| Card Clone | Clone a read card to a blank | Read source, place blank, write. Magic Gen1/Gen2 blank required for UID |
+| Erase | Wipe a writable card/blank | Place card, confirm erase |
+| Dump | Dump card memory sectors | Hold card, save/view dump |
+| Decode Access | Decode access-control card formats | Read card, view decoded fields |
+| Jam Reader | Interfere with a nearby reader (authorised testing) | Start, Exit stops |
+| Tag Disrupt | Disrupt tag communication | Start, Exit stops |
+| Disrupt Emulate | Emulate while disrupting | Start, Exit stops |
+
+### 8. GPS — GNSS module on header (no HAT switch)
+
+| Option | What it does | How to use |
+|---|---|---|
+| Wardriver | Logs WiFi APs with GPS position to SD | Connect GNSS, start drive, stop to save log |
+| Satellite Scanner | Shows satellites, fix, position | Open sky view, wait for fix, read coordinates |
+
+### 9. Tools — no HAT switch
+
+| Option | What it does | How to use |
+|---|---|---|
+| Serial Monitor | USB/UART serial terminal | Connect, view/send serial text |
+| Update Firmware | **GitHub OTA** (latest release, SHA-256 verified) or **SD Update** | Pick source, join Wi-Fi for OTA, confirm, device reboots updated |
+| Touch Calibrate | Recalibrate resistive touch | Tap each target point |
+| Touch Test | Verify touch coordinates | Tap/drag and check readout |
+| SD File Manager | Browse SD card files | Navigate folders, view/delete files |
+| System Monitor | Live CPU/heap/largest block/PSRAM/temp/uptime/SD/battery | Open and watch; Back to exit |
+
+### 10. Settings
+
+| Option | What it does |
+|---|---|
+| Brightness | Display backlight level |
+| NeoPixel | Onboard LED on/off + brightness (solid green) |
+| Auto Scan | Background sequential WiFi → BLE scan, live header counts; ON scans immediately |
+| Speaker | Click/effect sounds on/off |
+| HAT Switches | On-screen switch map (1 IR, 2 PN532, 3 nRF24, 4 CC1101, 5 433 MHz RF, 6 not connected) |
+
+Theme is fixed Matrix green (cyan/yellow glitch accents, red only where
+functional) — there is no accent-colour option.
+
+### 11. About
+
+Mortal DIV, Mark version, **By Nabin**, mail
+muhammadnabin.dev@gmail.com, github.com/muhammadnabin, web
+"Not available yet", board NM-CYD-C5 + NM-RF-HAT.
+
+---
+
+## 🔧 Device hardware support
+
+**This stack only — NM-CYD-C5 + NM-RF-HAT.** Do not flash on a classic
+CYD or any other board; pin map and drivers are built for exactly this.
+
+| Part | Support |
+|---|---|
+| MCU | ESP32-C5, dual-band Wi-Fi 6 (2.4 + 5 GHz), BLE 5.3 |
+| Memory | 16 MB flash, 8 MB PSRAM |
+| Display | 2.8" 240×320 ST7789, resistive touch, microSD |
+| Switch 1 | IR transmitter/receiver |
+| Switch 2 | PN532 RFID/NFC (I2C) |
+| Switch 3 | nRF24L01+ 2.4 GHz (one radio) |
+| Switch 4 | CC1101 SubGHz transceiver |
+| Switch 5 | Separate 433 MHz RF module (beside the CC1101, not the same module) |
+| Switch 6 | Not connected |
+| Header | GNSS/GPS module, speaker, WS2812 NeoPixel |
+| Power | USB / battery, brownout-aware power caps |
+
+One HAT module at a time (hardware RF switch) — set the switch before
+entering a feature.
+
+
+---
+
 ## ✅ What can be used / ❌ what cannot
 
 Mark 1.0.0 is **build-verified**; the latest fix round is still being
