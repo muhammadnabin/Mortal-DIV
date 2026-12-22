@@ -31,7 +31,7 @@ firmware and its third-party components.
   Detector), readable text everywhere, animated skull
 - **Big-row main menu** with **PREV / OPEN / NEXT** — no scroll dependence
   on the resistive display, every category separate, **no More menu**:
-  WiFi, Bluetooth, 2.4GHz, SubGHz, IR Remote, **Mortal TV-B-Gone**,
+  WiFi, Bluetooth, 2.4GHz, SubGHz, RF433, IR Remote, **Mortal TV-B-Gone**,
   RFID/NFC, GPS, Tools, Settings, About
 - **Click sound** on every enter/exit, distinct effect per place
 - **HAT switch map** shown in notifications and Settings
@@ -153,7 +153,7 @@ time). The firmware names the exact switch number in its notifications.
 | 2 | PN532 | RFID/NFC |
 | 3 | nRF24 | 2.4GHz scanner / jammer / ProtoKill |
 | 4 | CC1101 | SubGHz replay / jammer / jam detector / brute |
-| 5 | 433 MHz RF module | **No dedicated feature yet** — see note below |
+| 5 | 433 MHz RF module | RF433 capture / replay (main menu) |
 | 6 | Not connected | — |
 
 ---
@@ -215,9 +215,8 @@ switch number. Header counts show live WiFi/BLE totals from Auto Scan.
 
 All SubGHz features below run on the **CC1101** transceiver
 (**Switch 4**). The HAT also carries a separate 433 MHz RF module on
-**Switch 5**, but Mark 1.0.0 has **no dedicated Switch 5 feature** —
-setting Switch 5 does not enable any extra menu or function, and the
-SubGHz features will not work with the switch left on 5.
+**Switch 5** with its own **RF433** main-menu option (below); the
+CC1101 SubGHz features will not work with the switch left on 5.
 
 | Option | What it does | How to use |
 |---|---|---|
@@ -227,7 +226,14 @@ SubGHz features will not work with the switch left on 5.
 | Jamming Detector | Auto-scans frequencies and alerts on sustained jamming (red alert, no fixed frequency) | Leave running; it calibrates, then shows freq/RSSI/duty on detection |
 | Saved Profile | Saved SubGHz captures/profiles to re-send | Pick profile, send, or delete |
 
-### 5. IR Remote — **Switch 1**
+### 5. RF433 — 433 MHz OOK/ASK, **Switch 5**, direct from main menu
+
+Dedicated 433 MHz module (official manual: TX pin 22, RX pin 27).
+Fixed-code capture/replay only: set Switch 5 ON, open **RF433**,
+hold a 433 MHz remote button to capture, tap **Send** to replay,
+**Clear** to listen again. Rolling code is not supported.
+
+### 6. IR Remote — **Switch 1**
 
 | Option | What it does | How to use |
 |---|---|---|
@@ -236,7 +242,7 @@ SubGHz features will not work with the switch left on 5.
 | Universal Controller | Built-in universal remote code sets (TV/AC/etc.) | Pick device type/brand, use on-screen buttons |
 | Mortal TV-B-Gone | See below — also inside IR menu | — |
 
-### 6. Mortal TV-B-Gone — **Switch 1**, direct from main menu
+### 7. Mortal TV-B-Gone — **Switch 1**, direct from main menu
 
 The built-in database holds **1,630 TV power on/off IR entries**;
 **1,587** of them are sendable in a sweep. **Quick** sweeps **407**
@@ -247,7 +253,7 @@ Progress shows x/total + brand/model + ETA. **Tap anywhere to STOP the
 moment the TV reacts** — a power toggle sent twice can turn it back on.
 Separate project: [Mortal-TV-B-Gone](https://github.com/muhammadnabin/Mortal-TV-B-Gone).
 
-### 7. RFID / NFC — PN532, **Switch 2**
+### 8. RFID / NFC — PN532, **Switch 2**
 
 | Option | What it does | How to use |
 |---|---|---|
@@ -260,14 +266,14 @@ Separate project: [Mortal-TV-B-Gone](https://github.com/muhammadnabin/Mortal-TV-
 | Tag Disrupt | Disrupt tag communication | Start, Exit stops |
 | Disrupt Emulate | Emulate while disrupting | Start, Exit stops |
 
-### 8. GPS — GNSS module on header (no HAT switch)
+### 9. GPS — GNSS module on header (no HAT switch)
 
 | Option | What it does | How to use |
 |---|---|---|
 | Wardriver | Logs WiFi APs with GPS position to SD | Connect GNSS, start drive, stop to save log |
 | Satellite Scanner | Shows satellites, fix, position | Open sky view, wait for fix, read coordinates |
 
-### 9. Tools — no HAT switch
+### 10. Tools — no HAT switch
 
 | Option | What it does | How to use |
 |---|---|---|
@@ -278,7 +284,7 @@ Separate project: [Mortal-TV-B-Gone](https://github.com/muhammadnabin/Mortal-TV-
 | SD File Manager | Browse SD card files | Navigate folders, view/delete files |
 | System Monitor | 12 live diagnostics: firmware, CPU MHz, free heap, largest block, stack free, PSRAM free/total, flash size, chip temp, last reset reason (power-on/panic/brownout/…), uptime, SD card, battery (USB / n/a — no battery ADC, no invented %) | Open and watch (refreshes every second; one-line `[diag]` snapshot on serial for bug reports); Back/Exit to leave |
 
-### 10. Settings
+### 11. Settings
 
 | Option | What it does |
 |---|---|
@@ -286,7 +292,7 @@ Separate project: [Mortal-TV-B-Gone](https://github.com/muhammadnabin/Mortal-TV-
 | NeoPixel | Onboard LED on/off + brightness (solid green) |
 | Auto Scan | Background sequential WiFi → BLE scan, live header counts; ON scans immediately |
 | Speaker | Click/effect sounds on/off |
-| HAT Switches | On-screen switch map (1 IR, 2 PN532, 3 nRF24, 4 CC1101, 5 433 MHz RF — no dedicated feature yet, 6 not connected) |
+| HAT Switches | On-screen switch map (1 IR, 2 PN532, 3 nRF24, 4 CC1101, 5 433 MHz RF, 6 not connected) |
 | SD Backup | Export current settings + touch calibration to `/config/settings-export.json`, or import it back. Import validates the whole file (incl. board profile for calibration) before applying anything — a missing/corrupt/foreign-board file changes nothing; on success values are applied immediately and saved to SD + NVS |
 
 Theme is fixed Matrix green (cyan/yellow glitch accents, red only where
@@ -299,7 +305,7 @@ functional) — there is no accent-colour option.
 > load; otherwise recalibrate touch once when prompted and re-set
 > your preferences (use Settings → SD Backup afterwards).
 
-### 11. About
+### 12. About
 
 Mortal DIV, Mark version, **Built by Nabin**, mail
 muhammadnabin.dev@gmail.com, github.com/muhammadnabin, web
@@ -321,7 +327,7 @@ CYD or any other board; pin map and drivers are built for exactly this.
 | Switch 2 | PN532 RFID/NFC (I2C) |
 | Switch 3 | nRF24L01+ 2.4 GHz (one radio) |
 | Switch 4 | CC1101 SubGHz transceiver |
-| Switch 5 | Separate 433 MHz RF module — present on the HAT, **no dedicated firmware feature in Mark 1.0.0** |
+| Switch 5 | Separate 433 MHz RF module — RF433 main-menu capture/replay |
 | Switch 6 | Not connected |
 | Header | GNSS/GPS module, speaker, WS2812 NeoPixel |
 | Power | USB / battery, brownout-aware power caps |
@@ -364,7 +370,7 @@ firmware, not a guarantee for every environment.
 | TV-B-Gone sweep | Stop as soon as the TV reacts; sending a power toggle twice can turn it back on |
 | Hardware | **NM-CYD-C5 + NM-RF-HAT only** — no classic CYD, no other boards |
 | One module at a time | The HAT switch selects a single module; set it before entering a feature |
-| Switch 5 (433 MHz RF module) | Hardware is on the HAT, but Mark 1.0.0 has no dedicated Switch 5 feature; SubGHz features use the CC1101 on Switch 4 |
+| Switch 5 (433 MHz RF module) | RF433 fixed-code capture/replay from its own main-menu option; CC1101 SubGHz stays on Switch 4 |
 
 ### ❌ Not supported / not usable
 

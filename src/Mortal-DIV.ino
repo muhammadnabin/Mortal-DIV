@@ -1246,12 +1246,13 @@ void displayPagedSubmenu() {
 }
 // Mortal DIV new main menu: Bruce-like scrolling list, every category
 // separate (no More). Internal indices preserved for feature dispatch.
-struct MainEntry{const char* label;const char* sub;const unsigned char* icon;int internal;uint8_t layer;bool directTv;};
+struct MainEntry{const char* label;const char* sub;const unsigned char* icon;int internal;uint8_t layer;bool directTv;bool directRf=false;};
 static const MainEntry kMainEntries[]={
  {"WiFi","2.4 + 5 GHz // 11 tools",bitmap_icon_wifi,0,0,false},
  {"Bluetooth","BLE // 9 tools",bitmap_icon_ble,4,0,false},
  {"2.4GHz","nRF24 // Switch 3",bitmap_icon_scanner,1,0,false},
  {"SubGHz","CC1101 // Switch 4",bitmap_icon_antenna,5,0,false},
+ {"RF433","433 OOK/ASK // Switch 5",bitmap_icon_antenna,8,0,false,true},
  {"IR Remote","Infrared // Switch 1",bitmap_icon_remote_control,2,1,false},
  {"Mortal TV-B-Gone","TV power sweep // Switch 1",bitmap_icon_power,2,1,true},
  {"RFID / NFC","PN532 // Switch 2",bitmap_icon_rfid_chip,2,2,false},
@@ -1272,9 +1273,18 @@ static void runTvBgoneDirect(){
   IRMortalTvBgone::exit(); feature_active=false; feature_exit_requested=false;
   in_sub_menu=false; submenu_initialized=false; menu_initialized=false; waitTouchLift(); displayMenu();
 }
+static void runRf433Direct(){
+  in_sub_menu=true; feature_active=true; feature_exit_requested=false;
+  waitTouchLift(); Rf433::setup();
+  while(!feature_exit_requested){ in_sub_menu=true; Rf433::loop();
+    if(featureExitButtonPressed()) break; }
+  Rf433::exit(); feature_active=false; feature_exit_requested=false;
+  in_sub_menu=false; submenu_initialized=false; menu_initialized=false; waitTouchLift(); displayMenu();
+}
 static void enterMainEntry(int sel){
   s_mainSel=sel; const MainEntry& e=kMainEntries[sel]; current_menu_index=e.internal;
   soundPlay(SoundFx::Select); last_interaction_time=millis();
+  if(e.directRf){ runRf433Direct(); return; }
   if(e.directTv){ runTvBgoneDirect(); return; }
   if(e.internal==3){ handleSettingsSubmenuButtons(); return; }
   if(e.internal==7){ handleAboutPage(); return; }

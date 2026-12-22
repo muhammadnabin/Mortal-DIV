@@ -156,6 +156,7 @@ namespace SubBrute {
   void subBruteLoop();
   void subBruteExit(); // Mark 1.31
 }
+namespace Rf433 { void setup(); void loop(); void exit(); }
 namespace jammingdetector {
   void Setup();
   void Loop();
