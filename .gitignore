@@ -1,2 +1,19 @@
+# Build output
 .pio/
 *.bin
+*.elf
+*.map
+*.a
+*.o
+
+# Logs / local state
+*.log
+.env
+.env.*
+!.env.example
+.DS_Store
+__pycache__/
+*.pyc
+
+# PlatformIO package metadata dropped into vendored libs
+.piopm

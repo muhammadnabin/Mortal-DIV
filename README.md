@@ -2,7 +2,7 @@
 
 <div align="center">
 
-**By Nabin** · Muhammad Nabin (The Tech Mortal)
+**Built by Nabin** · Muhammad Nabin (The Tech Mortal)
 
 Mail: muhammadnabin.dev@gmail.com ·
 GitHub: [github.com/muhammadnabin](https://github.com/muhammadnabin) ·
@@ -19,9 +19,8 @@ Mortal DIV is a full-featured RF / wireless research firmware for the
 > ⚠️ **Do not flash it on a classic CYD or any other board.** It is built
 > for this exact hardware and pin map only.
 
-Based on the upstream [ESP32-DIV V2](https://github.com/cifertech/ESP32-DIV)
-feature set by cifertech (MIT, see LICENSE — attribution retained), ported
-and heavily reworked for this hardware with a brand-new UI.
+See LICENSE and NOTICE for the licence terms that apply to this
+firmware and its third-party components.
 
 ---
 
@@ -38,8 +37,13 @@ and heavily reworked for this hardware with a brand-new UI.
 - **HAT switch map** shown in notifications and Settings
 - **Auto Scan** — sequential WiFi → BLE → 15 s pause, live header counts,
   SCAN indicator, toggle ON scans immediately
-- **WiFi Packet Monitor spectrum exactly as official ESP32-DIV V2**
-- **GitHub OTA** direct from this repo's Releases + SD update
+- **WiFi Packet Monitor** — mirrored waterfall + area-graph spectrum
+- **GitHub OTA** direct from this repo's Releases (exact NM-CYD-C5
+  app asset, SHA-256 digest **REQUIRED** — fail-closed) + SD update
+- **Settings → SD Backup** — export/import settings + touch
+  calibration (`/config/settings-export.json`), validated before apply
+- **Tools → System Monitor** — 12 live diagnostics (heap, stack,
+  PSRAM, temp, last reset reason, uptime, SD, battery)
 
 ---
 
@@ -51,7 +55,7 @@ Download from the
 | File | Flash offset | When to use it |
 |---|---|---|
 | `Mortal-DIV-Mark1.0.0-NM-CYD-C5.factory.bin` | **0x0** | **First install / recovery.** Full image (bootloader + partitions + app). **This one file alone is enough** — no separate partition or bootloader file needed. |
-| `Mortal-DIV-Mark1.0.0-NM-CYD-C5.app.bin` | **0x10000** | **Update only.** App image for OTA / SD update, or manual app-only flashing on a device that already runs Mortal DIV. |
+| `Mortal-DIV-Mark1.0.0-NM-CYD-C5.app.bin` | **0x10000** (manual flash only — see slot caveat) | **Update only.** App image for GitHub OTA, for SD update (renamed to `firmware.bin`, see Option 4), or for manual app-only flashing. It contains no bootloader or partition table. |
 
 ### Option 1 — Mortal Web Flasher (easiest, anyone can use it)
 
@@ -78,21 +82,63 @@ esptool.py --chip esp32c5 --port COMx write_flash 0x10000 Mortal-DIV-Mark1.0.0-N
 Replace `COMx` with your port (`/dev/ttyACM0` etc. on Linux/macOS).
 Do **not** flash the app bin at 0x0 or the factory bin at 0x10000.
 
+> ⚠️ **App-only slot caveat:** manual flashing at **0x10000** writes
+> only the `app0` slot (0x10000, 6 MB) of the current 16 MB partition
+> layout (`custom_16Mb.csv`: `app0` 0x10000 + `app1` 0x610000, 6 MB
+> each). It does **not** update the bootloader, partition table or
+> OTA boot selection (`otadata`). Use it only on a device that
+> already runs Mortal DIV with this exact partition layout **and**
+> is currently booting from `app0`; if the device last booted from
+> `app1`, or it runs an older/different partition layout, an
+> app-only flash at 0x10000 may not boot at all — flash the
+> **factory** image at 0x0 instead. GitHub OTA and SD update do not
+> have this problem: they write whichever slot is inactive and
+> switch the boot selection for you.
+
 ### Option 3 — GitHub OTA (on device, no cable)
 
 Tools → Update Firmware → **GitHub OTA** → pick Wi-Fi → the device checks
-`muhammadnabin/Mortal-DIV` latest release over HTTPS (CA-bundle verified,
-NTP time sync), compares the Mark version, downloads the `.app.bin`
-asset (redirects followed), verifies size and the release asset
-**SHA-256 digest**, writes the inactive OTA slot, and reboots.
-Same-version reinstall is offered; older releases are refused.
-Future updates are published the same way: a new release tag
-(e.g. `mark-1.0.1`) with the `.app.bin` asset is all the device needs.
+the **latest** (non-draft, non-prerelease) release of
+`muhammadnabin/Mortal-DIV` over HTTPS (CA-bundle verified, NTP time
+sync), compares the Mark version in the release **tag**
+(e.g. `mark-1.0.1`) with the running firmware, downloads the exact
+NM-CYD-C5 app asset — the asset whose name contains `NM-CYD-C5` and
+ends in `.app.bin` (redirects followed) — checks the size
+(100 KB – 6 MB slot limit), writes the inactive OTA slot, and
+reboots. Same-version reinstall is offered; older releases are refused.
+
+Exact OTA rules and limits:
+
+- Publish **exactly one** NM-CYD-C5 app asset per release, named
+  `Mortal-DIV-Mark<version>-NM-CYD-C5.app.bin`. Only an asset whose
+  name contains `NM-CYD-C5` **and** ends in `.app.bin` is ever
+  selected — another board's `.app.bin` in the same release is
+  ignored, never installed. (The board name inside the image is
+  still not verified, so never name a wrong-board image as the
+  NM-CYD-C5 asset.)
+- The **SHA-256 digest is REQUIRED (fail-closed)**: GitHub must
+  provide a well-formed `sha256:<64 hex>` digest for the asset in
+  the release API response. No digest, or a malformed one, means
+  **no install** — the device refuses the unverified OTA before
+  downloading. A digest mismatch after download aborts the update
+  before reboot.
+- OTA updates the app slot only. It cannot change the bootloader or
+  partition table; a release that needs a new partition layout must
+  be installed with the factory image at 0x0.
 
 ### Option 4 — SD update
 
-Put the app image on the card and use
-Tools → Update Firmware → SD Update.
+1. Download the **`.app.bin`** asset (not the factory image).
+2. **Rename it to exactly `firmware.bin`** and copy it to the **root**
+   of the SD card — the device looks for `/firmware.bin` only; any
+   other name or folder is not found.
+3. On the device: Tools → Update Firmware → **SD Update** → Start.
+
+The device validates that `firmware.bin` is a real app image
+(100 KB – 6 MB) before writing the inactive OTA slot; a factory
+image renamed to `firmware.bin` is rejected. No SHA-256 check is
+performed on the SD path — only use a file you downloaded yourself
+from the release above.
 
 ---
 
@@ -107,7 +153,7 @@ time). The firmware names the exact switch number in its notifications.
 | 2 | PN532 | RFID/NFC |
 | 3 | nRF24 | 2.4GHz scanner / jammer / ProtoKill |
 | 4 | CC1101 | SubGHz replay / jammer / jam detector / brute |
-| 5 | 433 MHz RF module | 433 MHz RF features |
+| 5 | 433 MHz RF module | **No dedicated feature yet** — see note below |
 | 6 | Not connected | — |
 
 ---
@@ -128,7 +174,7 @@ switch number. Header counts show live WiFi/BLE totals from Auto Scan.
 
 | Option | What it does | How to use |
 |---|---|---|
-| Packet Monitor | Live WiFi packet activity on a channel, spectrum **exactly as official ESP32-DIV V2** (mirrored waterfall + area graph) | Pick channel with Ch−/Ch+, watch Packet count + spectrum, Exit to stop |
+| Packet Monitor | Live WiFi packet activity on a channel (mirrored waterfall + area-graph spectrum) | Pick channel with Ch−/Ch+, watch Packet count + spectrum, Exit to stop |
 | Beacon Spammer | Broadcasts many fake WiFi network names (beacons) | Start, watch sent count, Stop/Exit |
 | WiFi Deauther | Sends deauthentication frames to a selected network/client | Scan, select target, start, stop. ⚠️ AP-start path unchanged, may not start correctly — see limits |
 | Probe Request Flood | Floods probe requests with random SSIDs | Start, Stop/Exit. ⚠️ Same AP-start limit as above |
@@ -158,19 +204,20 @@ switch number. Header counts show live WiFi/BLE totals from Auto Scan.
 
 | Option | What it does | How to use |
 |---|---|---|
-| Scanner | 128-channel 2.4 GHz spectrum/channel activity (upstream graph) | Watch channel bars, Exit to stop |
+| Scanner | 128-channel 2.4 GHz spectrum/channel activity graph | Watch channel bars, Exit to stop |
 | Proto Kill | Protocol-aware 2.4 GHz disruption (one radio = weaker) | Start, Exit stops |
 | ESB Sniffer | Sniffs Enhanced ShockBurst packets (mice/keyboards/drones) | Scan, review captured addresses/payloads |
 | ESB Replay | Replays captured ESB packets | Capture first, select packet, replay |
 | MouseJack Scan | Finds vulnerable wireless mouse/keyboard dongles | Scan, review found devices |
 | MouseJack Inject | Injects keystrokes into a found vulnerable dongle | Select device, pick payload, inject. Own devices only |
 
-### 4. SubGHz — CC1101, **Switch 4** (separate 433 MHz RF module is Switch 5)
+### 4. SubGHz — CC1101, **Switch 4**
 
-The NM-RF-HAT carries **two different RF paths side by side**: the
-**CC1101** transceiver (Switch 4, multi-band SubGHz) and a **separate
-433 MHz RF module** (Switch 5). They are not the same module — set the
-switch for the path you want before entering.
+All SubGHz features below run on the **CC1101** transceiver
+(**Switch 4**). The HAT also carries a separate 433 MHz RF module on
+**Switch 5**, but Mark 1.0.0 has **no dedicated Switch 5 feature** —
+setting Switch 5 does not enable any extra menu or function, and the
+SubGHz features will not work with the switch left on 5.
 
 | Option | What it does | How to use |
 |---|---|---|
@@ -191,9 +238,11 @@ switch for the path you want before entering.
 
 ### 6. Mortal TV-B-Gone — **Switch 1**, direct from main menu
 
-Sweeps **1,630 worldwide TV power on/off IR codes** (common brands
-first, safe ~210 ms gap so no TV misses). **Quick** = most common codes,
-**Full** = all sendable codes, **By Brand** = pick one of 32 brands.
+The built-in database holds **1,630 TV power on/off IR entries**;
+**1,587** of them are sendable in a sweep. **Quick** sweeps **407**
+common-brand codes, **Full** sweeps all **1,587** sendable codes, and
+**By Brand** picks one of 32 brands (common brands first, safe
+~210 ms gap so no TV misses).
 Progress shows x/total + brand/model + ETA. **Tap anywhere to STOP the
 moment the TV reacts** — a power toggle sent twice can turn it back on.
 Separate project: [Mortal-TV-B-Gone](https://github.com/muhammadnabin/Mortal-TV-B-Gone).
@@ -223,11 +272,11 @@ Separate project: [Mortal-TV-B-Gone](https://github.com/muhammadnabin/Mortal-TV-
 | Option | What it does | How to use |
 |---|---|---|
 | Serial Monitor | USB/UART serial terminal | Connect, view/send serial text |
-| Update Firmware | **GitHub OTA** (latest release, SHA-256 verified) or **SD Update** | Pick source, join Wi-Fi for OTA, confirm, device reboots updated |
+| Update Firmware | **GitHub OTA** (latest release, exact NM-CYD-C5 app asset; SHA-256 digest **REQUIRED**, fail-closed) or **SD Update** (`/firmware.bin`) | Pick source, join Wi-Fi for OTA, confirm, device reboots updated |
 | Touch Calibrate | Recalibrate resistive touch | Tap each target point |
 | Touch Test | Verify touch coordinates | Tap/drag and check readout |
 | SD File Manager | Browse SD card files | Navigate folders, view/delete files |
-| System Monitor | Live CPU/heap/largest block/PSRAM/temp/uptime/SD/battery | Open and watch; Back to exit |
+| System Monitor | 12 live diagnostics: firmware, CPU MHz, free heap, largest block, stack free, PSRAM free/total, flash size, chip temp, last reset reason (power-on/panic/brownout/…), uptime, SD card, battery (USB / n/a — no battery ADC, no invented %) | Open and watch (refreshes every second; one-line `[diag]` snapshot on serial for bug reports); Back/Exit to leave |
 
 ### 10. Settings
 
@@ -237,14 +286,22 @@ Separate project: [Mortal-TV-B-Gone](https://github.com/muhammadnabin/Mortal-TV-
 | NeoPixel | Onboard LED on/off + brightness (solid green) |
 | Auto Scan | Background sequential WiFi → BLE scan, live header counts; ON scans immediately |
 | Speaker | Click/effect sounds on/off |
-| HAT Switches | On-screen switch map (1 IR, 2 PN532, 3 nRF24, 4 CC1101, 5 433 MHz RF, 6 not connected) |
+| HAT Switches | On-screen switch map (1 IR, 2 PN532, 3 nRF24, 4 CC1101, 5 433 MHz RF — no dedicated feature yet, 6 not connected) |
+| SD Backup | Export current settings + touch calibration to `/config/settings-export.json`, or import it back. Import validates the whole file (incl. board profile for calibration) before applying anything — a missing/corrupt/foreign-board file changes nothing; on success values are applied immediately and saved to SD + NVS |
 
 Theme is fixed Matrix green (cyan/yellow glitch accents, red only where
 functional) — there is no accent-colour option.
 
+> **Upgrade note — settings reset once:** the NVS namespace was
+> renamed for Mortal DIV, so settings/touch calibration stored
+> **only** in the old NVS reset once on upgrade to this firmware.
+> Settings on SD (`/config/settings.json`), when present, still
+> load; otherwise recalibrate touch once when prompted and re-set
+> your preferences (use Settings → SD Backup afterwards).
+
 ### 11. About
 
-Mortal DIV, Mark version, **By Nabin**, mail
+Mortal DIV, Mark version, **Built by Nabin**, mail
 muhammadnabin.dev@gmail.com, github.com/muhammadnabin, web
 "Not available yet", board NM-CYD-C5 + NM-RF-HAT.
 
@@ -264,7 +321,7 @@ CYD or any other board; pin map and drivers are built for exactly this.
 | Switch 2 | PN532 RFID/NFC (I2C) |
 | Switch 3 | nRF24L01+ 2.4 GHz (one radio) |
 | Switch 4 | CC1101 SubGHz transceiver |
-| Switch 5 | Separate 433 MHz RF module (beside the CC1101, not the same module) |
+| Switch 5 | Separate 433 MHz RF module — present on the HAT, **no dedicated firmware feature in Mark 1.0.0** |
 | Switch 6 | Not connected |
 | Header | GNSS/GPS module, speaker, WS2812 NeoPixel |
 | Power | USB / battery, brownout-aware power caps |
@@ -285,16 +342,16 @@ firmware, not a guarantee for every environment.
 
 | Area | Features |
 |---|---|
-| **Wi-Fi** | Scanner (2.4 + 5 GHz), Packet Monitor (upstream spectrum), deauth detect, probe, hidden SSID, WPS, ARP, captive, karma, wardriver |
+| **Wi-Fi** | Scanner (2.4 + 5 GHz), Packet Monitor spectrum, deauth detect, probe, hidden SSID, WPS, ARP, captive, karma, wardriver |
 | **Bluetooth / BLE** | Scanner (real names, manufacturer labels), spoofer, sniffer, jammer, Sour Apple, AirTag, Ducky |
 | **2.4GHz nRF24** | Scanner, jammer, ProtoKill |
 | **SubGHz CC1101** | Replay attack (bigger spectrum, continuous send), jammer, jam detector (auto-frequency), brute, saved profiles |
 | **IR** | Record, saved, universal remote |
-| **Mortal TV-B-Gone** | 1,630 worldwide TV power on/off codes, Quick / By Brand / Full, stop-on-response; also its own main-menu entry. Separate project: [Mortal-TV-B-Gone](https://github.com/muhammadnabin/Mortal-TV-B-Gone) |
+| **Mortal TV-B-Gone** | 1,630-entry TV power database; **Full 1,587** sendable codes, **Quick 407**, By Brand (32 brands), stop-on-response; also its own main-menu entry. Separate project: [Mortal-TV-B-Gone](https://github.com/muhammadnabin/Mortal-TV-B-Gone) |
 | **RFID/NFC** | PN532 read/write/clone flows |
 | **GPS** | GPS screens (needs a GNSS module on the header) |
-| **Tools** | System Monitor (CPU/heap/PSRAM/temp/uptime/SD), serial terminal, SD file manager |
-| **Update** | GitHub OTA (SHA-256 verified) + SD update |
+| **Tools** | System Monitor diagnostics (firmware/CPU/heap/largest block/stack/PSRAM/flash/temp/last reset/uptime/SD/battery), serial terminal, SD file manager |
+| **Update** | GitHub OTA (exact NM-CYD-C5 app asset; SHA-256 digest REQUIRED, fail-closed) + SD update (`/firmware.bin`) |
 | **UI / system** | Auto Scan with live header counts, Settings, About, click sounds, animated skull |
 
 ### ⚠️ Limited — works, but with honest limits
@@ -307,6 +364,7 @@ firmware, not a guarantee for every environment.
 | TV-B-Gone sweep | Stop as soon as the TV reacts; sending a power toggle twice can turn it back on |
 | Hardware | **NM-CYD-C5 + NM-RF-HAT only** — no classic CYD, no other boards |
 | One module at a time | The HAT switch selects a single module; set it before entering a feature |
+| Switch 5 (433 MHz RF module) | Hardware is on the HAT, but Mark 1.0.0 has no dedicated Switch 5 feature; SubGHz features use the CC1101 on Switch 4 |
 
 ### ❌ Not supported / not usable
 
@@ -314,7 +372,7 @@ firmware, not a guarantee for every environment.
 |---|---|
 | Rolling-code SubGHz capture/replay | Not supported — fixed-code capture only |
 | Changing a genuine blank RFID UID | Impossible on genuine blanks; magic blanks required |
-| Deauther / Probe Flood AP-start | Unchanged from upstream port and may still not start correctly on this hardware — not claimed as working |
+| Deauther / Probe Flood AP-start | May still not start correctly on this hardware — not claimed as working |
 | Web OTA | Removed — updates are GitHub OTA or SD only |
 | Other boards / pin maps | Firmware is built for NM-CYD-C5 + NM-RF-HAT only |
 
@@ -324,19 +382,30 @@ firmware, not a guarantee for every environment.
 
 ## 🛠️ Build from source
 
-PlatformIO:
+PlatformIO (see `DEPENDENCIES.md` for the pinned platform, framework
+and library versions; CI builds the same environment):
 
 ```sh
 pio run -e nm-cyd-c5
 ```
 
 Outputs `.pio/build/nm-cyd-c5/firmware.factory.bin` (flash 0x0) and
-`firmware.bin` (app, flash 0x10000 / OTA).
+`firmware.bin` (the app image — release asset
+`Mortal-DIV-Mark1.0.0-NM-CYD-C5.app.bin`; manual flash 0x10000 with
+the slot caveat above, or rename to `/firmware.bin` for SD update).
+`version.json` is the release manifest (version, tag, asset names,
+offsets, board); `scripts/release_check.py` validates a release
+before publishing.
 
 ---
 
 ## 📜 Licence & credits
 
-MIT. Upstream [ESP32-DIV](https://github.com/cifertech/ESP32-DIV)
-© CiferTech; Mortal DIV port, UI and additions **by Nabin**.
-Keep the LICENSE file with any redistribution.
+Mortal DIV is **not** MIT-licensed as a whole. The Mortal DIV
+additions and the AGPL-derived TV code database are under
+**AGPL-3.0-or-later** (full text in `LICENSE`); other components keep
+their own licences (MIT, BSD, Apache-2.0, LGPL, GPL, CC0 — see
+`NOTICE` for the component list and the notices that must be kept).
+Keep `LICENSE` and `NOTICE` with any redistribution, and see the
+known licence-compatibility note in `NOTICE` before redistributing
+built firmware.

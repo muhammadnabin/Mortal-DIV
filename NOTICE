@@ -1,0 +1,71 @@
+Mortal DIV — third-party notices
+================================
+
+Keep this file and LICENSE with any redistribution of the source or
+of built firmware. Component licence texts that ship in this repo
+(lib/*/license.txt, lib/*/LICENSE.txt) must also be retained;
+fetched dependencies carry their own licence files.
+
+Component licences
+------------------
+- Mortal DIV additions (Nabin / Muhammad Nabin, The Tech Mortal):
+  AGPL-3.0-or-later (see LICENSE).
+- Portions derived from an MIT-licensed upstream firmware project:
+  MIT — copyright and permission notice reproduced below.
+- tvbgone/mortal_tv_b_gone.h (TV power-code database, 1,630 entries):
+  Part 1 derived from Mitch Altman / Limor Fried TV-B-Gone WORLDcodes
+  via Bruce firmware WORLD_IR_CODES.h — AGPL-3.0. Parts 2 and 5:
+  Flipper-IRDB / Flipper universal library — CC0 / GPL-3.0 for the
+  Flipper firmware assets. Part 3: probonopd/irdb. Part 4: Logitech
+  Harmony IR archive (CC0), LIRC remotes database, SmartIR, irplus.
+  Per-part attribution is retained in the header itself.
+- Vendored libraries (lib/): TFT_eSPI 2.5.43 (MIT/BSD/FreeBSD terms in
+  lib/TFT_eSPI/license.txt), Adafruit PN532 1.3.4 (BSD, see
+  lib/Adafruit_PN532/license.txt), SmartRC-CC1101-Driver-Lib 2.5.7
+  (terms in lib/SmartRC-CC1101-Driver-Lib/LICENSE.txt).
+- Fetched libraries (platformio.ini lib_deps, exact versions in
+  DEPENDENCIES.md): XPT2046_Touchscreen (MIT-style permission notice
+  in its header), PCF8574 library (MIT), ArduinoJson (MIT),
+  Adafruit BusIO (MIT), NimBLE-Arduino (Apache-2.0, with its NOTICE),
+  rc-switch (LGPL-2.1-or-later), IRremoteESP8266 (LGPL-2.1),
+  arduinoFFT (GPL-3.0-or-later), RF24 (GPL-2.0 — see below).
+- Arduino-ESP32 / ESP-IDF framework and toolchain components keep
+  their own licences (Apache-2.0 / LGPL / GPL with exceptions as
+  applicable) in the fetched platform packages.
+
+MIT notice for the MIT-licensed upstream portions
+-------------------------------------------------
+MIT License
+
+Copyright (c) 2023 CiferTech
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Licence compatibility — read before redistributing built firmware
+-----------------------------------------------------------------
+This firmware combines AGPL-3.0/GPL-3.0-or-later material with RF24,
+whose headers state GPL version 2 without an "or later" grant
+(GPL-2.0-only). GPL-2.0-only code is generally not combinable with
+GPL-3.0/AGPL-3.0 code in a single distributed binary. Until that is
+resolved (replace RF24, obtain a relicensing grant, or take legal
+advice), do not claim the combined firmware is cleanly licensed
+under any single licence, and do not describe it as MIT. Source
+redistribution must keep LICENSE, this NOTICE, and all component
+notices, and must offer the corresponding source as the AGPL/GPL
+components require.
