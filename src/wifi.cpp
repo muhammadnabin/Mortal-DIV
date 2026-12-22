@@ -2624,7 +2624,7 @@ const unsigned long debounceTime = 200;
 // Deauther-like list geometry (bigger rows + paging + bottom tab bar).
 static constexpr int LIST_HEADER_Y = 50;
 static constexpr int LIST_FIRST_ROW_Y = LIST_HEADER_Y + 20;
-static constexpr int LIST_ROW_H = 22;
+static constexpr int LIST_ROW_H = 34;
 
 static int wifiNetworksPerPage() {
   return max(1, (wifiListBottomY() - LIST_FIRST_ROW_Y) / LIST_ROW_H);
@@ -3246,7 +3246,7 @@ static int s_cloneLastRenderedSel = -1;
 static bool s_cloneLastPrevEn = false;
 static bool s_cloneLastNextEn = false;
 
-static constexpr int CP_CLONE_ROW_H = 22;
+static constexpr int CP_CLONE_ROW_H = 34;
 static constexpr int CP_CLONE_HINT_H = 12;
 static constexpr int CP_CLONE_HEADER_BLOCK_H = 28;
 
@@ -4767,7 +4767,7 @@ static const unsigned long deautherDebounceTime = 200;
 // Larger row height = easier touch selection.
 static constexpr int LIST_HEADER_Y = 50;
 static constexpr int LIST_FIRST_ROW_Y = LIST_HEADER_Y + 20;
-static constexpr int LIST_ROW_H = 22;
+static constexpr int LIST_ROW_H = 34;
 
 static int deautherNetworksPerPage() {
   return max(1, (wifiListBottomY() - LIST_FIRST_ROW_Y) / LIST_ROW_H);
@@ -5431,7 +5431,7 @@ namespace ProbeRequestFlood {
 // Larger row height = easier touch selection.
 static constexpr int LIST_HEADER_Y = 50;
 static constexpr int LIST_FIRST_ROW_Y = LIST_HEADER_Y + 20;
-static constexpr int LIST_ROW_H = 22;
+static constexpr int LIST_ROW_H = 34;
 
 static unsigned long probeLastButtonPress = 0;
 static const unsigned long probeDebounceTime = 200;
@@ -6136,7 +6136,7 @@ namespace HiddenSsidReveal {
 
 static constexpr int LIST_HEADER_Y = 50;
 static constexpr int LIST_FIRST_ROW_Y = LIST_HEADER_Y + 20;
-static constexpr int LIST_ROW_H = 22;
+static constexpr int LIST_ROW_H = 34;
 static constexpr int MAX_HIDDEN_APS = 40;
 static constexpr unsigned long LISTEN_HOP_MS = 1500;
 static constexpr unsigned long BTN_DEBOUNCE_MS = 200;
@@ -7290,7 +7290,7 @@ namespace WpsScanner {
 
 static constexpr int LIST_HEADER_Y = 50;
 static constexpr int LIST_FIRST_ROW_Y = LIST_HEADER_Y + 20;
-static constexpr int LIST_ROW_H = 22;
+static constexpr int LIST_ROW_H = 34;
 static constexpr int MAX_WPS_APS = 48;
 static constexpr unsigned long BTN_DEBOUNCE_MS = 200;
 
@@ -7833,7 +7833,7 @@ namespace ArpScanner {
 
 static constexpr int LIST_HEADER_Y = 50;
 static constexpr int LIST_FIRST_ROW_Y = LIST_HEADER_Y + 20;
-static constexpr int LIST_ROW_H = 22;
+static constexpr int LIST_ROW_H = 34;
 static constexpr int MAX_APS = 40;
 static constexpr int MAX_HOSTS = 64;
 static constexpr unsigned long BTN_DEBOUNCE_MS = 200;
@@ -8234,10 +8234,12 @@ static void pollArpScan() {
   finishArpScan(n);
 }
 
-static bool promptPassword(String& outPass) {
+static bool promptPassword(const char* ssid,String& outPass) {
   OnScreenKeyboardConfig cfg;
-  cfg.titleLine1 = "[!] WiFi password";
-  cfg.titleLine2 = "Required to join AP for ARP scan";
+  static char t1[48]; snprintf(t1,sizeof(t1),"Wi-Fi: %.32s",ssid?ssid:"");
+  cfg.titleLine1 = t1;
+  cfg.titleLine2 = "Enter password. SHOW/HIDE top-right";
+  cfg.maskInput = true;
   osKeyboardUseStandardLayout(cfg);
   cfg.maxLen = 63;
   cfg.shuffleNames = nullptr;
@@ -8295,6 +8297,7 @@ static bool connectToAp(const ApEntry& ap, const char* password) {
     updateStatusBar();
   }
   truncCopy(s_joinedSsid, sizeof(s_joinedSsid), ap.ssid, 32);
+  settingsSaveWifi(ap.ssid,password?password:"");
   return true;
 }
 
@@ -8492,7 +8495,7 @@ static void joinSelectedAp() {
   String password;
 
   if (ap.authmode != WIFI_AUTH_OPEN) {
-    if (!promptPassword(password)) {
+    if (!promptPassword(ap.ssid,password)) {
       drawScreen(true);
       return;
     }
@@ -10018,13 +10021,13 @@ namespace FirmwareUpdate {
 #define TS_MIN_Y 300
 #define TS_MAX_Y 3800
 
-#define FW_NETWORKS_PER_PAGE 15
-#define NETWORK_Y_START 70
-#define NETWORK_ROW_HEIGHT 15
+#define FW_NETWORKS_PER_PAGE 5
+#define NETWORK_Y_START 64
+#define NETWORK_ROW_HEIGHT 38
 
-#define PASSWORD_MAX_LENGTH 32
+#define PASSWORD_MAX_LENGTH 63
 
-char selectedSSID[32] = "";
+char selectedSSID[33] = "";
 char wifiPassword[PASSWORD_MAX_LENGTH + 1] = "";
 static uint8_t s_selectedAuth = WIFI_AUTH_WPA2_PSK; // reaudit 9 open-AP join
 
@@ -10125,7 +10128,8 @@ static bool fwActionPressed(const char* label, int x = 0, int y = 0, bool touchV
     if (strcmp(label, "Back") == 0 || strcmp(label, "Exit") == 0 || strcmp(label, "Cancel") == 0) {
       return isTouchNavButtonPressedEdge(BTN_LEFT);
     }
-    if (strcmp(label, "Start") == 0 || strcmp(label, "OK") == 0 || strcmp(label, "Rescan") == 0) {
+    if (strcmp(label, "Rescan") == 0) return isTouchNavButtonPressedEdge(BTN_DOWN);
+    if (strcmp(label, "Start") == 0 || strcmp(label, "OK") == 0 || strcmp(label, "Open") == 0) {
       return isTouchNavButtonPressedEdge(BTN_SELECT);
     }
     if (strcmp(label, "Prev") == 0) {
@@ -10345,7 +10349,7 @@ void drawTabBar(const char* leftButton, bool leftDisabled, const char* prevButto
 
 static void drawNetworkTabBar(bool prevDisabled, bool nextDisabled) {
   if (featureHasTouchNavBar()) {
-    fwUpdateNavLabels("Back", nullptr, "Rescan", prevDisabled ? nullptr : "Prev",
+    fwUpdateNavLabels("Back", "Rescan", "Open", prevDisabled ? nullptr : "Prev",
                       nextDisabled ? nullptr : "Next");
     return;
   }
@@ -10375,6 +10379,9 @@ void drawMenu() {
   tft.print("Repo: "); tft.println(GITHUB_OTA_REPO);
   tft.setCursor(10, BUTTON2_Y + 46);
   tft.print("Running: "); tft.println(MORTALDIV_VERSION);
+  { char ss[33],pw[64]; tft.setCursor(10,BUTTON2_Y+60);
+    if(settingsLoadWifi(ss,sizeof(ss),pw,sizeof(pw))){tft.print("Saved Wi-Fi: ");tft.println(ss);} else tft.println("Saved Wi-Fi: none"); }
+  drawButton(BUTTON2_X, BUTTON2_Y+78, BUTTON_WIDTH, 28, "Change Wi-Fi", false, false);
 
   if (featureHasTouchNavBar()) {
     fwUpdateNavLabels("Exit", nullptr, nullptr, nullptr, nullptr);
@@ -10777,7 +10784,7 @@ static bool selectWiFiNetworkOnce(bool& rescan) {
   soundPlay(SoundFx::ScanDone);
 
   int startIndex = 0;
-  int selectedIndex = -1;
+  int selectedIndex = 0;
   bool selected = false;
   int lastPaintedStart = -1;
   int lastPaintedSel = -2;
@@ -10798,7 +10805,7 @@ static bool selectWiFiNetworkOnce(bool& rescan) {
     }
     if (fwActionPressed("Prev") && startIndex > 0) {
       startIndex -= FW_NETWORKS_PER_PAGE;
-      selectedIndex = -1;
+      selectedIndex = startIndex;
     }
     if (fwActionPressed("Next") && startIndex + FW_NETWORKS_PER_PAGE < numNetworks) {
       startIndex += FW_NETWORKS_PER_PAGE;
@@ -10809,37 +10816,24 @@ static bool selectWiFiNetworkOnce(bool& rescan) {
       lastPaintedStart = startIndex;
       lastPaintedSel = selectedIndex;
     }
+    if (fwActionPressed("Open") && selectedIndex>=0 && selectedIndex<numNetworks) {
+      strncpy(selectedSSID,networks[selectedIndex].ssid,32);selectedSSID[32]=0;
+      s_selectedAuth=networks[selectedIndex].authmode; selected=true; break;
+    }
     int x, y;
     if (!readTouchXY(x, y)) {
       delay(10);
       continue;
     }
-    delay(200);
-
+    delay(120);
     int y_pos = NETWORK_Y_START;
     int end_index = min(startIndex + FW_NETWORKS_PER_PAGE, numNetworks);
     for (int i = startIndex; i < end_index && y_pos < 300; i++) {
-      if (x >= 10 && x < SCREEN_WIDTH - 10 && y >= y_pos && y < y_pos + NETWORK_ROW_HEIGHT) {
-        char buf[64];
-        char ssid[16];
-        strncpy(ssid, networks[i].ssid, 11);
-        ssid[11] = '\0';
-        if (strlen(networks[i].ssid) > 11) strcat(ssid, "...");
-        const char* enc = networks[i].authmode == WIFI_AUTH_OPEN ? "OPEN" : "WPA2";
-        snprintf(buf, sizeof(buf), "%02d:%-11s %s %3d Ch%d %s", i + 1, ssid, (networks[i].channel >= 32 ? "5G" : "2.4G"), networks[i].rssi, networks[i].channel, enc);
-        tft.setTextColor(ORANGE, FEATURE_BG);
-        tft.setTextSize(1);
-        tft.setCursor(10, y_pos);
-        tft.println(buf);
-        delay(100);
-        tft.setTextColor(i == selectedIndex ? ORANGE : (networks[i].authmode == WIFI_AUTH_OPEN ? ORANGE : TFT_WHITE), FEATURE_BG);
-        tft.setCursor(10, y_pos);
-        tft.println(buf);
-        selectedIndex = i;
-        strncpy(selectedSSID, networks[i].ssid, 31);
-        selectedSSID[31] = '\0';
-        s_selectedAuth = networks[i].authmode; // reaudit 9
-        selected = true;
+      if (x >= 5 && x < SCREEN_WIDTH - 5 && y >= y_pos && y < y_pos + NETWORK_ROW_HEIGHT) {
+        if (selectedIndex == i) {
+          strncpy(selectedSSID, networks[i].ssid, 32); selectedSSID[32]='\0';
+          s_selectedAuth = networks[i].authmode; selected = true;
+        } else { selectedIndex = i; soundPlay(SoundFx::Move); }
         break;
       }
       y_pos += NETWORK_ROW_HEIGHT;
@@ -10854,7 +10848,7 @@ static bool selectWiFiNetworkOnce(bool& rescan) {
     }
     if (fwActionPressed("Prev", x, y, true) && startIndex > 0) {
       startIndex -= FW_NETWORKS_PER_PAGE;
-      selectedIndex = -1;
+      selectedIndex = startIndex;
     }
     if (fwActionPressed("Next", x, y, true) && startIndex + FW_NETWORKS_PER_PAGE < numNetworks) {
       startIndex += FW_NETWORKS_PER_PAGE;
@@ -10877,55 +10871,36 @@ void drawNetworkList(int startIndex, int numNetworks, NetworkInfo* networks, int
   tft.drawFastHLine(0, 19, 240, UI_LINE);
   const int bodyBottom = fwContentBottom();
   tft.fillRect(0, 37, 240, bodyBottom - 37, TFT_BLACK);
-  tft.setTextSize(1);
-
-  if (numNetworks == 0) {
-    tft.setTextColor(GREEN);
-    tft.setCursor(10, 50);
-    tft.println("No networks found.");
-  } else {
-    int y = 50;
-    tft.setTextColor(GREEN);
-    tft.setCursor(10, y);
-    tft.println("Networks:");
-    y += 20;
-
-    int start_index = startIndex;
-    int end_index = min(start_index + FW_NETWORKS_PER_PAGE, numNetworks);
-
-    for (int i = start_index; i < end_index && y < 300; i++) {
-      char buf[64];
-      char ssid[16];
-      strncpy(ssid, networks[i].ssid, 11);
-      ssid[11] = '\0';
-      if (strlen(networks[i].ssid) > 11) strcat(ssid, "...");
-      const char* enc = networks[i].authmode == WIFI_AUTH_OPEN ? "OPEN" : "WPA2";
-      snprintf(buf, sizeof(buf), "%02d:%-11s %s %3d Ch%d %s", i + 1, ssid, (networks[i].channel >= 32 ? "5G" : "2.4G"), networks[i].rssi, networks[i].channel, enc);
-      tft.setCursor(10, y);
-      tft.setTextColor(i == selectedIndex ? ORANGE : (networks[i].authmode == WIFI_AUTH_OPEN ? ORANGE : TFT_WHITE));
-      tft.println(buf);
-      y += NETWORK_ROW_HEIGHT;
-    }
-
-    char page_buf[20];
-    snprintf(page_buf, sizeof(page_buf), "Page %d/%d", start_index / FW_NETWORKS_PER_PAGE + 1, (numNetworks + FW_NETWORKS_PER_PAGE - 1) / FW_NETWORKS_PER_PAGE);
-    tft.setCursor(180, 50);
-    tft.setTextColor(GREEN);
-    tft.println(page_buf);
+  tft.setTextSize(1); tft.setTextColor(GREEN,FEATURE_BG); tft.setCursor(10,42);
+  tft.printf("Select Wi-Fi  %d/%d", startIndex/FW_NETWORKS_PER_PAGE+1,
+             max(1,(numNetworks+FW_NETWORKS_PER_PAGE-1)/FW_NETWORKS_PER_PAGE));
+  tft.setCursor(10,54); tft.setTextColor(UI_DIM_TEXT,FEATURE_BG);
+  tft.print("Tap select, tap again/Open");
+  int end_index=min(startIndex+FW_NETWORKS_PER_PAGE,numNetworks);
+  for(int i=startIndex;i<end_index;i++){
+    int y=NETWORK_Y_START+(i-startIndex)*NETWORK_ROW_HEIGHT;
+    bool sel=(i==selectedIndex);
+    tft.fillRoundRect(5,y,230,34,6,sel?GREEN:FEATURE_BG);
+    tft.drawRoundRect(5,y,230,34,6,GREEN);
+    char ssid[24]; strncpy(ssid,networks[i].ssid,20);ssid[20]=0;
+    if(strlen(networks[i].ssid)>20)strcat(ssid,"...");
+    tft.setTextSize(2); tft.setTextColor(sel?TFT_BLACK:TFT_WHITE,sel?GREEN:FEATURE_BG);
+    tft.setCursor(12,y+3); tft.print(ssid);
+    tft.setTextSize(1); tft.setCursor(12,y+22);
+    tft.printf("%s  %ddBm  Ch%d  %s",networks[i].channel>=32?"5G":"2.4G",networks[i].rssi,networks[i].channel,networks[i].authmode==WIFI_AUTH_OPEN?"OPEN":"WPA");
   }
-
-  bool prevDisabled = startIndex == 0;
-  bool nextDisabled = (startIndex + FW_NETWORKS_PER_PAGE) >= numNetworks;
-  drawNetworkTabBar(prevDisabled, nextDisabled);
+  drawNetworkTabBar(startIndex==0,(startIndex+FW_NETWORKS_PER_PAGE)>=numNetworks);
   fwEnsureToolbar();
 }
 
 bool enterWiFiPassword() {
   wifiPassword[0] = '\0';
 
+  static char title1[48]; snprintf(title1,sizeof(title1),"Wi-Fi: %.32s",selectedSSID);
   OnScreenKeyboardConfig cfg;
-  cfg.titleLine1      = "[!] Enter the Wi-Fi password for the";
-  cfg.titleLine2      = "selected network. ^ caps, # sym";
+  cfg.titleLine1      = title1;
+  cfg.titleLine2      = "Enter password. SHOW/HIDE top-right";
+  cfg.maskInput       = true;
   osKeyboardUseStandardLayout(cfg);
   cfg.maxLen          = PASSWORD_MAX_LENGTH;
   cfg.shuffleNames    = nullptr;
@@ -10963,50 +10938,83 @@ bool enterWiFiPassword() {
  * HTML deleted; SD + GitHub OTA are the only update paths.
  * Mark 1.30: TLS cert verification needs sane wall-clock time.
  * Without NTP the CA-bundle check fails on cert expiry. */
-static bool fwSyncTimeNtp() {
-  configTime(0, 0, "pool.ntp.org", "time.google.com");
-  const uint32_t t0 = millis();
-  while (time(nullptr) < 1735689600 && millis() - t0 < 10000) { // 2025-01-01
-    maintainTouchNavBar();
-    if (feature_exit_requested || fwActionPressed("Back")) return false; // reaudit 9
-    delay(100);
-  }
-  return time(nullptr) >= 1735689600;
+static bool fwTimeSane(){return time(nullptr)>=1735689600;}
+static bool fwHttpDateFallback(){
+  WiFiClient c; c.setTimeout(5000); if(!c.connect("api.github.com",80))return false;
+  c.print("HEAD / HTTP/1.0\r\nHost: api.github.com\r\n\r\n");
+  uint32_t t0=millis(); String line;
+  while(c.connected()&&millis()-t0<5000){ if(!c.available()){delay(10);continue;} line=c.readStringUntil('\n');
+    if(line.startsWith("Date:")){ struct tm tmv={}; const char* d=line.c_str()+5; while(*d==' ')d++;
+      if(strptime(d,"%a, %d %b %Y %H:%M:%S",&tmv)){time_t e=mktime(&tmv); /* TZ UTC default */
+        struct timeval tv={e,0}; settimeofday(&tv,nullptr); c.stop(); return fwTimeSane(); } }
+    if(line=="\r"||line=="")break; }
+  c.stop(); return false;
 }
-
-static bool fwConnectWifi() {
-  if (!selectWiFiNetwork()) return false;
-  // Reaudit 9: open networks join with no password (the password
-  // keyboard requires non-empty, so open APs could never join).
-  const bool openAp = (s_selectedAuth == WIFI_AUTH_OPEN);
-  if (openAp) wifiPassword[0] = '\0';
-  else if (!enterWiFiPassword()) return false;
-  tft.fillRect(0, 37, 240, fwContentBottom() - 37, TFT_BLACK);
-  tft.setTextSize(1); tft.setTextColor(TFT_WHITE, FEATURE_BG);
-  tft.setCursor(10, 50); tft.println("Connecting Wi-Fi...");
-  drawTabBar("", false, "", false, "Back", false); fwRestoreNavChrome();
-  if (!wifiModeChecked(WIFI_STA, "FirmwareUpdate")) { // Mark 1.33 audit 12
-    wifiShowRadioError("Firmware Update", "STA mode failed");
-    delay(1500);
-    return false;
+static void fwBuildDateFallback(){
+  // Last resort: build date noon UTC keeps TLS date plausible; CA
+  // verification still runs, digest still fail-closed.
+  static const char* mon="JanFebMarAprMayJunJulAugSepOctNovDec";
+  char m[4]={0}; int day=1,year=2026; sscanf(__DATE__,"%3s %d %d",m,&day,&year);
+  const char* q=strstr(mon,m); int month=q?(q-mon)/3:0;
+  struct tm tmv={}; tmv.tm_year=year-1900;tmv.tm_mon=month;tmv.tm_mday=day;tmv.tm_hour=12;
+  struct timeval tv={mktime(&tmv),0}; settimeofday(&tv,nullptr);
+}
+static bool fwSyncTimeNtp() {
+  if(fwTimeSane())return true;
+  configTime(0,0,"pool.ntp.org","time.google.com","time.cloudflare.com");
+  const uint32_t t0=millis();
+  while(!fwTimeSane()&&millis()-t0<12000){
+    maintainTouchNavBar(); if(feature_exit_requested||fwActionPressed("Back"))return false; delay(100);
   }
-  if (openAp) WiFi.begin(selectedSSID);
-  else WiFi.begin(selectedSSID, wifiPassword);
-  const uint32_t t0 = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - t0 < 20000) {
+  if(fwTimeSane())return true;
+  if(fwHttpDateFallback())return true;
+  fwBuildDateFallback();
+  return fwTimeSane(); // proceed; TLS+digest still verify
+}
+static bool fwTryConnect(const char* ssid,const char* pass,bool openAp){
+  tft.fillRect(0,37,240,fwContentBottom()-37,TFT_BLACK);
+  tft.setTextSize(1);tft.setTextColor(TFT_WHITE,FEATURE_BG);
+  tft.setCursor(10,50);tft.print("Connecting: ");tft.println(ssid);
+  drawTabBar("",false,"",false,"Back",false);fwRestoreNavChrome();
+  if(!wifiModeChecked(WIFI_STA,"FirmwareUpdate"))return false;
+  WiFi.setAutoReconnect(true);
+  if(openAp)WiFi.begin(ssid);else WiFi.begin(ssid,pass);
+  const uint32_t t0=millis();
+  while(WiFi.status()!=WL_CONNECTED&&millis()-t0<20000){
     maintainTouchNavBar();
-    if (feature_exit_requested || fwActionPressed("Back")) { WiFi.disconnect(); return false; }
+    if(feature_exit_requested||fwActionPressed("Back")){WiFi.disconnect();return false;}
     delay(100);
   }
-  if (WiFi.status() != WL_CONNECTED) {
-    tft.setTextColor(UI_WARN, FEATURE_BG); tft.setCursor(10, 70);
-    tft.println("X Wi-Fi failed!");
-    soundPlay(SoundFx::Error);
-    delay(1500); WiFi.disconnect(); return false;
-  }
-  tft.setTextColor(TFT_GREEN, FEATURE_BG); tft.setCursor(10, 70);
-  tft.print("Wi-Fi OK  "); tft.println(WiFi.localIP());
+  if(WiFi.status()!=WL_CONNECTED)return false;
+  tft.setTextColor(TFT_GREEN,FEATURE_BG);tft.setCursor(10,70);
+  tft.print("Wi-Fi OK  ");tft.println(WiFi.localIP());
+  settingsSaveWifi(ssid,openAp?"":pass);
   return true;
+}
+static bool fwConnectWifi() {
+  if(WiFi.status()==WL_CONNECTED){
+    tft.setTextColor(TFT_GREEN,FEATURE_BG);tft.setCursor(10,50);
+    tft.print("Wi-Fi OK  ");tft.println(WiFi.localIP());return true;
+  }
+  char savedSsid[33],savedPass[64];
+  if(settingsLoadWifi(savedSsid,sizeof(savedSsid),savedPass,sizeof(savedPass))){
+    strncpy(selectedSSID,savedSsid,32);selectedSSID[32]=0;
+    strncpy(wifiPassword,savedPass,63);wifiPassword[63]=0;
+    if(fwTryConnect(savedSsid,savedPass,savedPass[0]=='\0'))return true;
+    if(feature_exit_requested)return false;
+    tft.setTextColor(UI_WARN,FEATURE_BG);tft.setCursor(10,90);
+    tft.println("Saved Wi-Fi failed, select:");delay(1200);
+  }
+  for(int attempt=0;attempt<3;attempt++){
+    if(!selectWiFiNetwork())return false;
+    const bool openAp=(s_selectedAuth==WIFI_AUTH_OPEN);
+    if(openAp)wifiPassword[0]='\0';else if(!enterWiFiPassword())continue;
+    if(fwTryConnect(selectedSSID,wifiPassword,openAp))return true;
+    if(feature_exit_requested)return false;
+    tft.setTextColor(UI_WARN,FEATURE_BG);tft.setCursor(10,90);
+    tft.println("X Wi-Fi failed! Retry select");soundPlay(SoundFx::Error);delay(1500);
+  }
+  return false;
 }
 
 static void fwOtaLine(int y, const char* s, uint16_t col = TFT_WHITE) {
@@ -11050,7 +11058,7 @@ void performGitHubOTAUpdate() {
   if (!fwConnectWifi()) { drawMenu(); return; }
   fwOtaLine(90, "Syncing time (NTP)...");
   if (!fwSyncTimeNtp()) {
-    fwOtaLine(104, "X Time sync failed (TLS)", UI_WARN);
+    fwOtaLine(104, "X Time sync cancelled", UI_WARN);
     soundPlay(SoundFx::Error);
     delay(2500); WiFi.disconnect(); drawMenu(); return;
   }
@@ -11430,6 +11438,9 @@ void updateLoop() {
     if (checkButton(x, y, BUTTON1_X, BUTTON1_Y, BUTTON_WIDTH, BUTTON_HEIGHT)) {
       soundPlay(SoundFx::Select);
       performSDUpdate();
+    }
+    else if (checkButton(x, y, BUTTON2_X, BUTTON2_Y+78, BUTTON_WIDTH, 28)) {
+      soundPlay(SoundFx::Select); settingsClearWifi(); drawMenu();
     }
     else if (checkButton(x, y, BUTTON2_X, BUTTON2_Y, BUTTON_WIDTH, BUTTON_HEIGHT)) {
       soundPlay(SoundFx::Select);

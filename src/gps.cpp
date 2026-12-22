@@ -20,6 +20,7 @@
 #include "gps.h"
 #include "icon.h"
 #include "KeyboardUI.h"
+#include "SettingsStore.h"
 #include "shared.h"
 #include "Touchscreen.h"
 #include "utils.h"
@@ -3338,7 +3339,9 @@ static void wardPerformWigleUpload(const char* srcCsvPath, File* liveLog) {
   WiFi.mode(WIFI_STA);
   wardCapTxPower(); // Mark 1.33
   if (useStoredWifi) {
-    WiFi.begin();
+    char ss[33],pw[64];
+    if(settingsLoadWifi(ss,sizeof(ss),pw,sizeof(pw))) WiFi.begin(ss,pw);
+    else WiFi.begin();
   } else {
     WiFi.begin(staSsid, staPass);
   }
@@ -3362,16 +3365,20 @@ static void wardPerformWigleUpload(const char* srcCsvPath, File* liveLog) {
     return;
   }
 
-  wardLogPush("WiGLE: WiFi OK");
+  wardLogPush("WiGLE: WiFi OK"); if(!useStoredWifi)settingsSaveWifi(staSsid,staPass);
   // Mark 1.30: NTP before CA-verified TLS (cert expiry check).
-  configTime(0, 0, "pool.ntp.org", "time.google.com");
+  configTime(0, 0, "pool.ntp.org", "time.google.com", "time.cloudflare.com");
   { const uint32_t t0 = millis();
-    while (time(nullptr) < 1735689600 && millis() - t0 < 10000 &&
+    while (time(nullptr) < 1735689600 && millis() - t0 < 12000 &&
            !wardWigleCancelRequested()) delay(100); } // REAUDIT 34
   if (time(nullptr) < 1735689600) {
-    wardNotify("WiGLE", s_wigleCancelled ? "Upload cancelled."
-                                         : "Time sync failed; TLS cannot verify. Aborted.");
-    WiFi.disconnect(); s_fgScanPaused = false; return;
+    if (s_wigleCancelled) { wardNotify("WiGLE","Upload cancelled."); WiFi.disconnect(); s_fgScanPaused=false; return; }
+    // NTP fallback: build-date noon UTC; TLS CA + WiGLE still verify.
+    static const char* mon="JanFebMarAprMayJunJulAugSepOctNovDec";
+    char m[4]={0};int day=1,year=2026;sscanf(__DATE__,"%3s %d %d",m,&day,&year);
+    const char* q=strstr(mon,m);struct tm tmv={};tmv.tm_year=year-1900;tmv.tm_mon=q?(q-mon)/3:0;tmv.tm_mday=day;tmv.tm_hour=12;
+    struct timeval tv={mktime(&tmv),0};settimeofday(&tv,nullptr);
+    wardLogPush("WiGLE: NTP fallback date");
   }
   File out = SD.open(WARD_WIGLE_TMP_CSV, FILE_WRITE);
   if (!out) {

@@ -97,7 +97,7 @@ Do **not** flash the app bin at 0x0 or the factory bin at 0x10000.
 
 ### Option 3 — GitHub OTA (on device, no cable)
 
-Tools → Update Firmware → **GitHub OTA** → pick Wi-Fi → the device checks
+Tools → Update Firmware → **GitHub OTA** → saved Wi-Fi auto-connects (first time: big-row list, tap select, tap again/Open; password screen shows SSID with SHOW/HIDE; credentials saved in NVS only, **Change Wi-Fi** clears them) → NTP with HTTP-date/build-date fallback → the device checks
 the **latest** (non-draft, non-prerelease) release of
 `muhammadnabin/Mortal-DIV` over HTTPS (CA-bundle verified, NTP time
 sync), compares the Mark version in the release **tag**

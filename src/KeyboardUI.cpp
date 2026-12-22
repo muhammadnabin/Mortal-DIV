@@ -142,7 +142,8 @@ static String kbInputVisibleText(const String& value, bool cursorOn, int maxPixe
   return tail;
 }
 
-void drawInputField(const String& value, bool cursorOn) {
+static bool kbMasked=true;
+void drawInputField(const String& value, bool cursorOn, bool mask=false) {
   constexpr int padX = 5;
   constexpr int padY = 5;
   const int innerW = INPUT_W - padX * 2;
@@ -153,7 +154,7 @@ void drawInputField(const String& value, bool cursorOn) {
   tft.setTextSize(2);
   tft.setTextWrap(false);
   tft.setCursor(INPUT_X + padX, INPUT_Y + padY);
-  tft.print(kbInputVisibleText(value, cursorOn, innerW));
+  String shown=value; if(mask&&kbMasked){shown="";for(size_t i=0;i<value.length();i++)shown+='*';} tft.print(kbInputVisibleText(shown,cursorOn,mask?innerW-58:innerW)); if(mask){tft.setTextSize(1);tft.setCursor(INPUT_X+INPUT_W-52,INPUT_Y+8);tft.print(kbMasked?"SHOW":"HIDE");}
 }
 
 void drawTitles(const OnScreenKeyboardConfig& cfg) {
@@ -272,11 +273,12 @@ OnScreenKeyboardResult showOnScreenKeyboard(const OnScreenKeyboardConfig& cfg,
 
   MortalUI::gridBg(37,tft.height()); MortalUI::header("INPUT","MORTAL DIV // KEYBOARD");
 
+  kbMasked=true;
   bool cursorOn = true;
   unsigned long lastBlink = millis();
 
   drawTitles(cfg);
-  drawInputField(res.text, cursorOn);
+  drawInputField(res.text, cursorOn, cfg.maskInput);
   drawKeyboardKeys(activeRows, activeRowCount, upperCase, symbolMode);
   drawButtons(cfg);
 
@@ -287,7 +289,7 @@ OnScreenKeyboardResult showOnScreenKeyboard(const OnScreenKeyboardConfig& cfg,
     unsigned long now = millis();
     if (now - lastBlink >= CURSOR_BLINK_MS) {
       cursorOn = !cursorOn;
-      drawInputField(res.text, cursorOn);
+      drawInputField(res.text, cursorOn, cfg.maskInput);
       lastBlink = now;
     }
 
@@ -297,6 +299,7 @@ OnScreenKeyboardResult showOnScreenKeyboard(const OnScreenKeyboardConfig& cfg,
       continue;
     }
 
+    if(cfg.maskInput && tx>=INPUT_X+INPUT_W-58 && ty>=INPUT_Y && ty<=INPUT_Y+INPUT_H){kbMasked=!kbMasked;soundPlay(SoundFx::Move);drawInputField(res.text,cursorOn,true);dismissKeyboardTouch();continue;}
     // Mark 1.31: no 80ms pre-delay; sound at touch below
     int y = KEY_START_Y;
     bool hitSomething = false;
@@ -338,7 +341,7 @@ OnScreenKeyboardResult showOnScreenKeyboard(const OnScreenKeyboardConfig& cfg,
           }
 
           drawKeyboardKeys(activeRows, activeRowCount, upperCase, symbolMode);
-          drawInputField(res.text, cursorOn);
+          drawInputField(res.text, cursorOn, cfg.maskInput);
           hitSomething = true;
           break;
         }
@@ -366,11 +369,11 @@ OnScreenKeyboardResult showOnScreenKeyboard(const OnScreenKeyboardConfig& cfg,
       if (cfg.enableShuffle && cfg.shuffleNames && cfg.shuffleCount > 0) {
         res.text = cfg.shuffleNames[shuffleIndex];
         shuffleIndex = (shuffleIndex + 1) % cfg.shuffleCount;
-        drawInputField(res.text, cursorOn);
+        drawInputField(res.text, cursorOn, cfg.maskInput);
       } else {
         if (res.text.length() > 0) {
           res.text.remove(res.text.length() - 1);
-          drawInputField(res.text, cursorOn);
+          drawInputField(res.text, cursorOn, cfg.maskInput);
         }
       }
       continue;

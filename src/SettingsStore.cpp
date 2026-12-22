@@ -439,3 +439,16 @@ bool settingsImportFromSd() {
   g_touchCalibrated = nextCal;
   return settingsSave(); // primary SD file + NVS mirror
 }
+
+bool settingsLoadWifi(char* ssid,size_t ssidLen,char* pass,size_t passLen){
+ if(!ssid||!pass||ssidLen<2||passLen<2)return false; ssid[0]=pass[0]=0;
+ Preferences prefs; if(!prefs.begin("mortaldiv",true))return false;
+ String a=prefs.getString("wifiSsid",""), b=prefs.getString("wifiPass",""); prefs.end();
+ if(!a.length())return false; strncpy(ssid,a.c_str(),ssidLen-1);ssid[ssidLen-1]=0;
+ strncpy(pass,b.c_str(),passLen-1);pass[passLen-1]=0; return true;
+}
+bool settingsSaveWifi(const char* ssid,const char* pass){
+ if(!ssid||!ssid[0])return false; Preferences prefs; if(!prefs.begin("mortaldiv",false))return false;
+ prefs.putString("wifiSsid",ssid); prefs.putString("wifiPass",pass?pass:""); prefs.end(); return true;
+}
+void settingsClearWifi(){Preferences prefs;if(prefs.begin("mortaldiv",false)){prefs.remove("wifiSsid");prefs.remove("wifiPass");prefs.end();}}

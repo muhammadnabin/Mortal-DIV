@@ -53,6 +53,10 @@ bool settingsSave();
  * import validates the whole file before applying anything. */
 bool settingsExportToSd();
 bool settingsImportFromSd();
+/* Saved OTA Wi-Fi (NVS only; password never exported to SD). */
+bool settingsLoadWifi(char* ssid,size_t ssidLen,char* pass,size_t passLen);
+bool settingsSaveWifi(const char* ssid,const char* pass);
+void settingsClearWifi();
 /* Mark 1.12 first-boot calibration: true only if a user calibration was
  * completed and saved for the current TOUCH_PROFILE_ID (explicit flag in
  * SD JSON + NVS, so a plain settings save of defaults never counts). */

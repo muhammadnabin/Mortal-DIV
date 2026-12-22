@@ -29,6 +29,7 @@ struct OnScreenKeyboardConfig {
 
   bool enableShuffle;
   bool requireNonEmpty;
+  bool maskInput = false; // password: dots + SHOW/HIDE toggle
   const char* emptyErrorMsg;
 };
 
