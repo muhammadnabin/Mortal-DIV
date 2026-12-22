@@ -32,7 +32,7 @@ enum class SoundFx : uint8_t {
 /* Create queue+task once, attach LEDC once. Call early in setup(),
  * before the boot animation. Safe to call again (no-op). */
 void soundInit();
-bool powerCapsActive(); // Mark 1.33 defined in ESP32-DIV.ino (duty cap)
+bool powerCapsActive(); // Mark 1.33 defined in Mortal-DIV.ino (duty cap)
 
 /* Enqueue an effect; never blocks. Dropped if speaker disabled in
  * Settings, if init has not run, or if the queue is already busy. */

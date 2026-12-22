@@ -457,6 +457,26 @@ static void subghzSetBruteNavLabels() {
   setTouchNavLabels("Prev", "Sel", "Exit", "Go", "Next");
 }
 
+/* CC1101 MARCSTATE (status reg 0x35, needs burst-read via
+ * SpiReadStatus; the old SpiReadReg single-read returned garbage
+ * and its result was ignored, so "Done!" showed even when the
+ * radio never entered TX -- wrong HAT switch / module absent).
+ * TX state is 0x13. Poll bounded: calibration/FSTXON transients
+ * settle in a few ms; 50 ms without TX means no transmission. */
+static uint8_t cc1101MarcState() {
+  return ELECHOUSE_cc1101.SpiReadStatus(CC1101_MARCSTATE) & 0x1F;
+}
+static bool cc1101WaitTx(uint8_t* lastState) {
+  const uint32_t t0 = millis();
+  uint8_t st = cc1101MarcState();
+  while (st != 0x13 && millis() - t0 < 50) {
+    delay(1);
+    st = cc1101MarcState();
+  }
+  if (lastState) *lastState = st;
+  return st == 0x13;
+}
+
 namespace replayat { void replayHandleNavButtons(); }
 namespace subjammer { void subjammerHandleNavButtons(); }
 namespace SavedProfile { void profileHandleNavButtons(); }
@@ -1121,8 +1141,8 @@ static void replayFinishSend(bool done) {
   replayArmReceive();
   tft.fillRect(0, 36, 240, kReplayStatusLineY - 36, TFT_BLACK);
   tft.setTextFont(1); tft.setTextSize(1); tft.setTextColor(UI_ICON, FEATURE_BG);
-  tft.setCursor(10, 44); tft.print(done ? "Done!" : "Send aborted");
-  soundPlay(done ? SoundFx::Success : SoundFx::Back); // Mark 1.26
+  tft.setCursor(10, 44); tft.print(done ? "Done!" : "TX FAILED - check Switch 4");
+  soundPlay(done ? SoundFx::Success : SoundFx::Error);
   uiDrawn = false;
   replayRestoreStatusPanel();
 }
@@ -1173,14 +1193,23 @@ void sendSignal() {
     mySwitch.setProtocol(receivedProtocol);
   mySwitch.setRepeatTransmit(kSendRepeats);
   ELECHOUSE_cc1101.SetTx();
-  const uint8_t marc = ELECHOUSE_cc1101.SpiReadReg(CC1101_MARCSTATE) & 0x1F;
-  Serial.printf("[replay] TX %.2fMHz val=%lu bits=%u proto=%u pulse=%u marcstate=0x%02X\n",
+  uint8_t marc = 0;
+  const bool txReady = cc1101WaitTx(&marc);
+  Serial.printf("[replay] TX %.2fMHz val=%lu bits=%u proto=%u pulse=%u marcstate=0x%02X %s\n",
     subghz_frequency_list[s_captureFreqIdx]/1000000.0,(unsigned long)receivedValue,
-    receivedBitLength, receivedProtocol, s_capturePulseUs, marc);
+    receivedBitLength, receivedProtocol, s_capturePulseUs, marc,
+    txReady ? "TX" : "NOT-TX, aborting");
+  if (!txReady) { // honest failure: nothing was transmitted
+    s_sending = true; // replayFinishSend clears it + restores RX
+    replayFinishSend(false);
+    return;
+  }
   s_sending = true;
   mySwitch.send(receivedValue, receivedBitLength); // continuous, no interleaving
   s_sendRepeat = kSendRepeats;
-  replayFinishSend(true);
+  const uint8_t marcAfter = cc1101MarcState();
+  Serial.printf("[replay] marcstate after send=0x%02X\n", marcAfter);
+  replayFinishSend(marcAfter == 0x13 || marcAfter == 0x14);
 }
 
 void do_sampling() {
@@ -1323,12 +1352,9 @@ void saveProfile() {
 
         int addr = ADDR_PROFILE_START + (profileCount * PROFILE_SIZE);
         EEPROM.put(addr, newProfile);
-        EEPROM.commit();
-
         profileCount++;
-
         EEPROM.put(ADDR_PROFILE_COUNT, profileCount);
-        EEPROM.commit();
+        EEPROM.commit(); // single commit for profile + count
         s_freqPersistPending = false; // Mark 1.33 that commit flushed it
 
         syncCurrentProfilesToSD(nullptr);
@@ -1792,14 +1818,30 @@ void ReplayAttackLoop() {
                         s_captureHits, (unsigned long)val, bits, proto,
                         s_capturePulseUs,
                         subghz_frequency_list[s_captureFreqIdx] / 1000000.0);
-          { uint16_t magic = CAPTURE_MAGIC; EEPROM.put(ADDR_CAPTURE_MAGIC, magic); }
-          EEPROM.put(ADDR_CAPTURE_PULSE, s_capturePulseUs);
-          EEPROM.put(ADDR_CAPTURE_FREQ, s_captureFreqIdx);
-          EEPROM.put(ADDR_VALUE, receivedValue);
-          EEPROM.put(ADDR_BITLEN, receivedBitLength);
-          EEPROM.put(ADDR_PROTO, receivedProtocol);
-          EEPROM.commit();
-          s_freqPersistPending = false; // Mark 1.33 that commit flushed it
+          { // Persist only on change: re-decoding the same capture
+            // must not commit flash again.
+            uint16_t oldMagic = 0, oldPulse = 0, oldFreq = 0, oldBits = 0, oldProto = 0;
+            unsigned long oldValue = 0;
+            EEPROM.get(ADDR_CAPTURE_MAGIC, oldMagic);
+            EEPROM.get(ADDR_CAPTURE_PULSE, oldPulse);
+            EEPROM.get(ADDR_CAPTURE_FREQ, oldFreq);
+            EEPROM.get(ADDR_VALUE, oldValue);
+            EEPROM.get(ADDR_BITLEN, oldBits);
+            EEPROM.get(ADDR_PROTO, oldProto);
+            if (oldMagic != CAPTURE_MAGIC || oldPulse != s_capturePulseUs ||
+                oldFreq != s_captureFreqIdx || oldValue != receivedValue ||
+                oldBits != receivedBitLength || oldProto != receivedProtocol) {
+              uint16_t magic = CAPTURE_MAGIC;
+              EEPROM.put(ADDR_CAPTURE_MAGIC, magic);
+              EEPROM.put(ADDR_CAPTURE_PULSE, s_capturePulseUs);
+              EEPROM.put(ADDR_CAPTURE_FREQ, s_captureFreqIdx);
+              EEPROM.put(ADDR_VALUE, receivedValue);
+              EEPROM.put(ADDR_BITLEN, receivedBitLength);
+              EEPROM.put(ADDR_PROTO, receivedProtocol);
+              EEPROM.commit();
+              s_freqPersistPending = false; // that commit flushed it
+            }
+          }
 
           soundPlay(SoundFx::Capture); // Mark 1.29 manual capture was silent
           autoScanEnabled = false; // captured: hold freq, banner says TAP SEND
@@ -2284,10 +2326,18 @@ void transmitProfile(int index) {
     soundPlay(SoundFx::Send);
     mySwitch.setRepeatTransmit(1);
     ELECHOUSE_cc1101.SetTx();
-    for (int r = 0; r < 8; r++) {
-      if (feature_exit_requested || featureExitButtonPressed()) break;
-      mySwitch.send(profileToSend.value, profileToSend.bitLength);
-      yield();
+    uint8_t marc = 0;
+    const bool txReady = cc1101WaitTx(&marc);
+    Serial.printf("[profile] TX marcstate=0x%02X %s\n", marc,
+                  txReady ? "TX" : "NOT-TX, aborting");
+    int sentFrames = 0;
+    if (txReady) {
+      for (int r = 0; r < 8; r++) {
+        if (feature_exit_requested || featureExitButtonPressed()) break;
+        mySwitch.send(profileToSend.value, profileToSend.bitLength);
+        sentFrames++;
+        yield();
+      }
     }
     mySwitch.disableTransmit();
     pinMode(SUBGHZ_TX_PIN, INPUT); pinMode(SUBGHZ_RX_PIN, INPUT);
@@ -2295,8 +2345,10 @@ void transmitProfile(int index) {
     mySwitch.enableReceive(SUBGHZ_RX_PIN);
     s_profileRxArmed = true;
     profileClearContentArea(TFT_BLACK);
-    tft.setTextColor(UI_ICON, FEATURE_BG); tft.setCursor(10, 50); tft.print("Done!");
-    soundPlay(SoundFx::Success); // Mark 1.33
+    const bool sentOk = txReady && sentFrames > 0;
+    tft.setTextColor(sentOk ? UI_ICON : UI_WARN, FEATURE_BG); tft.setCursor(10, 50);
+    tft.print(sentOk ? "Done!" : "TX FAILED - check Switch 4");
+    soundPlay(sentOk ? SoundFx::Success : SoundFx::Error);
     delay(400);
     profileRestoreChrome();
 }
@@ -4319,7 +4371,7 @@ void subBruteExit() {
 
 namespace jammingdetector {
 
-static constexpr uint16_t JD_SAMPLES = ESP32DIV_JD_RSSI_SAMPLES;
+static constexpr uint16_t JD_SAMPLES = MORTALDIV_JD_RSSI_SAMPLES;
 static constexpr double JD_SAMPLE_HZ = 5000.0;
 static constexpr double JD_RXBW = 650.0;
 // Mark 1.34 false-positive root causes (fixed below): the old logic
@@ -4420,7 +4472,7 @@ static constexpr int kJdStatusH = 30;
 static constexpr int kJdWaveY = kJdStatusY + kJdStatusH + kJdSectionGap;
 static constexpr int kJdWaveHeader = 14;
 
-static constexpr int kWaveW = ESP32DIV_JD_WAVE_WIDTH;
+static constexpr int kWaveW = MORTALDIV_JD_WAVE_WIDTH;
 static constexpr int kWaveRssiMin = -100;
 static constexpr int kWaveRssiMax = -35;
 static int8_t waveBuf[kWaveW];

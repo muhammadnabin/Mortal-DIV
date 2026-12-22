@@ -2496,7 +2496,7 @@ void sessionCardReader() {
 }
 
 static uint8_t s_srcData[16][3][16];
-static uint8_t s_srcPages[ESP32DIV_RFID_SRC_PAGES][4];
+static uint8_t s_srcPages[MORTALDIV_RFID_SRC_PAGES][4];
 
 
 // Mark 1.33 Clone helpers: failed auth deselects card -> re-select
@@ -2609,13 +2609,13 @@ void sessionClone() {
   memset(s_srcData, 0, sizeof(s_srcData));
   memset(s_srcPages, 0, sizeof(s_srcPages));
   bool srcBlockOk[16][3] = {}; // per-block partial, not per-sector
-  bool srcPageOk[ESP32DIV_RFID_SRC_PAGES] = {false};
+  bool srcPageOk[MORTALDIV_RFID_SRC_PAGES] = {false};
   int sectorsRead = 0, sectorsFailed = 0, firstFailSector = -1;
   int srcBlocksRead = 0;
   int pagesRead = 0, pagesFailed = 0;
   // Honest size limits: clone buffer holds the first 16 Classic
   // sectors (4K sectors 16-39 are NOT cloned) and
-  // ESP32DIV_RFID_SRC_PAGES NTAG pages. Anything beyond is
+  // MORTALDIV_RFID_SRC_PAGES NTAG pages. Anything beyond is
   // reported truncated/partial, never as a finished clone.
   const int srcSectorsTotal = (srcType == MIFARE_CLASSIC) ? rfidClassicSectors(srcSak) : 0;
   const int cloneSectors = (srcSectorsTotal < 16) ? srcSectorsTotal : 16;
@@ -2685,8 +2685,8 @@ void sessionClone() {
       if (srcEndPage == 0) { srcEndPage = 36; truncated = true; }
     }
     cloneEndPage = srcEndPage;
-    if (cloneEndPage > ESP32DIV_RFID_SRC_PAGES) {
-      cloneEndPage = ESP32DIV_RFID_SRC_PAGES;
+    if (cloneEndPage > MORTALDIV_RFID_SRC_PAGES) {
+      cloneEndPage = MORTALDIV_RFID_SRC_PAGES;
       truncated = true;
     }
     rfidTransitionToProgress("Clone", "Step 2/4 — Read source", "Cancel",
