@@ -1,0 +1,34 @@
+{
+    "assets": {
+        "app": {
+            "file": "Mortal-DIV-Mark1.0.0-NM-CYD-C5.app.bin",
+            "flash_offset": "0x10000",
+            "max_bytes": 6291456,
+            "ota_asset_match": "NM-CYD-C5 + .app.bin suffix (exact board asset)",
+            "sd_filename": "firmware.bin"
+        },
+        "factory": {
+            "file": "Mortal-DIV-Mark1.0.0-NM-CYD-C5.factory.bin",
+            "flash_offset": "0x0"
+        }
+    },
+    "board": "NM-CYD-C5 + NM-RF-HAT",
+    "flash_mb": 16,
+    "mark": "Mark 1.0.0",
+    "mcu": "ESP32-C5",
+    "name": "Mortal DIV",
+    "ota": {
+        "channel": "latest non-draft, non-prerelease GitHub release",
+        "digest": "SHA-256 REQUIRED, fail-closed: no/malformed sha256 digest = no install",
+        "repo": "muhammadnabin/Mortal-DIV"
+    },
+    "partitions": "custom_16Mb.csv",
+    "tag": "mark-1.0.0",
+    "tv_b_gone": {
+        "brands": 32,
+        "database_entries": 1630,
+        "full_sendable": 1587,
+        "quick_sendable": 407
+    },
+    "version": "1.0.0"
+}
