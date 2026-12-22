@@ -142,6 +142,14 @@ Exact OTA rules and limits:
   URL — still CA-verified TLS, digest still REQUIRED and verified
   after download. Download connect failures are retried (API asset
   URL first, then the direct URL).
+- OTA memory mode: before the TLS check the device stops BLE
+  advertising/scanning, drops BLE peers, pauses background radio
+  scans, frees the Wi-Fi scan list, and allocates TLS buffers from
+  PSRAM instead of the fragmented internal heap (the old internal
+  allocation failed with `TLS -0x7F00 Memory allocation failed`
+  when the largest internal block was ~30 KB). The screen shows
+  heap / largest block / PSRAM before the check. The stock
+  allocator is restored when OTA exits.
 - A device running firmware with the old broken OTA cannot fetch
   this fix over OTA: flash the factory image at 0x0 (or the app
   image / SD `firmware.bin`) once by cable/SD, after which GitHub

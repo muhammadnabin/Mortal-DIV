@@ -1,5 +1,19 @@
 # Changelog — Mortal DIV
 
+## Mark 1.0.0 — OTA TLS memory fix (2026-12-22)
+
+- GitHub OTA `TLS -0x7F00 SSL - Memory allocation failed` fix
+  (heap free 53K / largest internal block 30K, DNS OK): prebuilt
+  libs allocate mbedTLS internally with 16 KB SSL buffers, but by
+  OTA time BLE (init-once, Auto Scan), WiFi STA and scan results
+  fragment the internal heap. OTA memory mode stops BLE adv/scan,
+  drops peers, pauses background scans, frees the Wi-Fi scan list,
+  and points mbedTLS allocation at PSRAM for the OTA flow only
+  (runtime equivalent of CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC;
+  restored on exit, internal fallback if PSRAM absent). Heap /
+  largest block / PSRAM shown on screen; release JSON/asset page
+  parsing reads in 512-byte chunks instead of char-by-char.
+
 ## Mark 1.0.0 — OTA/keyboard fix (2026-12-22)
 
 - GitHub OTA `HTTP -1` fix: 20 s connect/read + 30 s TLS handshake

@@ -18,6 +18,8 @@
 #include <WiFiClientSecure.h>
 #include "ota_config.h"
 #include "mbedtls/sha256.h" // GitHub OTA asset digest verify
+#include "mbedtls/platform.h" // OTA memory mode: PSRAM TLS alloc
+void bleStackTeardown(); // bluetooth.cpp global, stop-only (no deinit)
 
 extern "C" {
 #include "lwip/etharp.h"
@@ -11118,11 +11120,64 @@ static bool fwOtaDns(const char* host, int y) {
 }
 static void fwOtaHeapLine(int y) {
   char b[48];
-  snprintf(b, sizeof(b), "Heap free %uK largest %uK",
+  snprintf(b, sizeof(b), "Heap %uK lg %uK PSRAM %uK",
            (unsigned)(ESP.getFreeHeap() / 1024),
-           (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024));
+           (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024),
+           (unsigned)(ESP.getFreePsram() / 1024));
   fwOtaLine(y, b, UI_DIM_TEXT);
   Serial.printf("[ota] %s\n", b);
+}
+/* ---- OTA memory mode (TLS -0x7F00 field fix) ----
+ * Field screenshot: heap free 53K, largest internal block 30K,
+ * DNS OK, then API + fallback both "TLS -0x7F00 SSL - Memory
+ * allocation failed". Root cause: prebuilt libs use
+ * CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC with 16 KB SSL content
+ * length, so one TLS session needs ~16.5 KB in + ~16.5 KB out
+ * buffers plus CA-bundle cert parsing, all from INTERNAL heap.
+ * By OTA time the internal heap is fragmented: BLE stack is
+ * init-once/never-deinited (Auto Scan inits it in the menu),
+ * WiFi STA + scan results are resident, largest block ~30K.
+ * Fix, scoped to the OTA flow only:
+ *  - stop BLE adv/scan + drop peers (bleStackTeardown, no
+ *    deinit: deinit-on-exit panicked on re-entry, Mark 1.34),
+ *    background radio already paused, WiFi scan list freed;
+ *  - point mbedTLS calloc at PSRAM (8 MB on this board; the
+ *    same allocation policy as CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC,
+ *    applied at runtime because the libs are prebuilt internal).
+ *    Falls back to internal heap if PSRAM is absent/full.
+ *    free is heap_caps_free, valid for either heap, so blocks
+ *    allocated before the switch still free correctly.
+ *  - restore the stock internal allocator on every OTA exit. */
+extern "C" void* esp_mbedtls_mem_calloc(size_t n, size_t size);
+extern "C" void esp_mbedtls_mem_free(void* ptr);
+
+static bool s_fwOtaMemMode = false;
+static void* fwOtaPsramCalloc(size_t n, size_t size) {
+  void* p = heap_caps_calloc(n, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!p) p = heap_caps_calloc(n, size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  return p;
+}
+static void fwOtaPsramFree(void* ptr) { heap_caps_free(ptr); }
+static void fwOtaMemModeBegin() {
+  if (s_fwOtaMemMode) return;
+  ::bleStackTeardown(); // adv/scan off, peers dropped, stack stays
+  WiFi.scanDelete();  // retained AP scan list back to heap
+  if (psramFound()) {
+    mbedtls_platform_set_calloc_free(fwOtaPsramCalloc, fwOtaPsramFree);
+    s_fwOtaMemMode = true;
+    Serial.printf("[ota] mem mode: TLS alloc -> PSRAM (free %uK)\n",
+                  (unsigned)(ESP.getFreePsram() / 1024));
+  } else {
+    Serial.println("[ota] mem mode: no PSRAM, TLS stays internal");
+  }
+  delay(50); yield(); // let BLE host task drain stop events
+}
+static void fwOtaMemModeEnd() {
+  if (!s_fwOtaMemMode) return;
+  mbedtls_platform_set_calloc_free(esp_mbedtls_mem_calloc,
+                                   esp_mbedtls_mem_free);
+  s_fwOtaMemMode = false;
+  Serial.println("[ota] mem mode: TLS alloc -> internal (restored)");
 }
 // Error screen stays up until Back (old flow vanished in 2.5 s,
 // so the real stage/error could not be read or photographed).
@@ -11138,6 +11193,7 @@ static void fwOtaFailWait() {
     delay(10);
   }
   WiFi.disconnect();
+  fwOtaMemModeEnd();
   if (!feature_exit_requested) drawMenu();
 }
 // One GitHub API release fetch. Returns HTTP code (200 = parsed).
@@ -11195,7 +11251,12 @@ static int fwFetchReleaseApi(const String& url, String& tag, String& assetUrl,
     if (feature_exit_requested || fwActionPressed("Back")) break;
     if (millis() - lastDataMs > 15000) break;
     if (stream->available()) lastDataMs = millis();
-    while (stream->available()) buf += (char)stream->read();
+    { char tmp[512]; int av;
+      while ((av = stream->available()) > 0) {
+        int n = stream->readBytes(tmp, min(av, (int)sizeof(tmp)));
+        if (n <= 0) break;
+        buf.concat(tmp, n);
+      } }
     while (true) {
       struct F { const char* key; int kind; };
       static const F fields[] = {
@@ -11285,7 +11346,12 @@ static bool fwFetchExpandedDigest(String& assetDigest, String& detail) {
     if (feature_exit_requested || fwActionPressed("Back")) break;
     if (millis() - lastDataMs > 15000) break;
     if (stream->available()) lastDataMs = millis();
-    while (stream->available()) buf += (char)stream->read();
+    { char tmp[512]; int av;
+      while ((av = stream->available()) > 0) {
+        int n = stream->readBytes(tmp, min(av, (int)sizeof(tmp)));
+        if (n <= 0) break;
+        buf.concat(tmp, n);
+      } }
     // Asset blocks list the .app.bin name, then its sha256 digest,
     // before the .factory.bin block. Take the first digest that
     // follows the app asset name with no factory name between.
@@ -11315,6 +11381,8 @@ void performGitHubOTAUpdate() {
   uiDrawn = false;
   pauseBackgroundRadioTasks(); // no bg scan fighting TLS/heap
   if (!fwConnectWifi()) { drawMenu(); return; }
+  fwOtaMemModeBegin(); // BLE stop + scan free + TLS alloc -> PSRAM
+  fwOtaHeapLine(104); // heap after memory mode, before TLS
   fwOtaLine(90, "Syncing time (NTP)...");
   if (!fwSyncTimeNtp()) {
     fwOtaLine(104, "X Time sync cancelled", UI_WARN);
@@ -11374,7 +11442,7 @@ void performGitHubOTAUpdate() {
       fwOtaLine(192, b, UI_WARN);
       if (!detail.isEmpty()) fwOtaLine(206, detail.substring(0, 38).c_str(), UI_DIM_TEXT);
       if (feature_exit_requested || fwActionPressed("Back")) {
-        WiFi.disconnect(); drawMenu(); return;
+        WiFi.disconnect(); fwOtaMemModeEnd(); drawMenu(); return;
       }
       if (attempt < 2) delay(1500 * (attempt + 1));
     }
@@ -11433,11 +11501,11 @@ void performGitHubOTAUpdate() {
   drawTabBar("Start", false, "", false, "Back", false); fwRestoreNavChrome();
   while (true) {
     maintainTouchNavBar();
-    if (feature_exit_requested || fwActionPressed("Back")) { WiFi.disconnect(); drawMenu(); return; }
+    if (feature_exit_requested || fwActionPressed("Back")) { WiFi.disconnect(); fwOtaMemModeEnd(); drawMenu(); return; }
     if (fwActionPressed("Start")) break;
     int x, y;
     if (readTouchXY(x, y)) {
-      if (fwActionPressed("Back", x, y, true)) { WiFi.disconnect(); drawMenu(); return; }
+      if (fwActionPressed("Back", x, y, true)) { WiFi.disconnect(); fwOtaMemModeEnd(); drawMenu(); return; }
       if (fwActionPressed("Start", x, y, true)) break;
     }
     delay(10);
@@ -11475,7 +11543,7 @@ void performGitHubOTAUpdate() {
     dlClient.stop();
     fwOtaSetupClient(dlClient); // re-arm CA bundle after stop
     if (feature_exit_requested || fwActionPressed("Back")) {
-      WiFi.disconnect(); drawMenu(); return;
+      WiFi.disconnect(); fwOtaMemModeEnd(); drawMenu(); return;
     }
     if (attempt < 2) delay(1500 * (attempt + 1));
   }
