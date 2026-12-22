@@ -1,0 +1,237 @@
+#pragma once
+// config.h — merged from bleconfig.h, wificonfig.h, subconfig.h
+
+/* ───────────── Common includes ───────────── */
+#include <Arduino.h>
+#include <FS.h>
+#include <WebServer.h>
+#include <TFT_eSPI.h>
+#include <PCF8574.h>
+#include <XPT2046_Touchscreen.h>
+#include <SPI.h>
+#include <Wire.h>
+#include <EEPROM.h>
+#include <Preferences.h>
+#include <DNSServer.h>
+#include <RCSwitch.h>
+#include <SD.h>
+#include <Update.h>
+#include <ESPmDNS.h>
+#include <nRF24L01.h>
+#include <RF24.h>
+#include <WiFi.h>
+#include <esp_wifi.h>
+#include <esp_wifi_types.h>
+#include <esp_system.h>
+#include <esp_event.h>
+#include <nvs_flash.h>
+
+// Use NimBLE for all BLE functionality, via the BleCompat shim which
+// exposes BLEDevice/BLEScan/etc as aliases to NimBLE types.
+#include "BleCompat.h"
+
+#include "esp_bt.h"
+#if !defined(BOARD_NM_CYD_C5)
+/* Classic BT (Bluedroid) headers — absent on BLE-only ESP32-C5. */
+#include "esp_bt_main.h"
+#include "esp_gap_bt_api.h"
+#endif
+
+#include "arduinoFFT.h"
+#include "ELECHOUSE_CC1101_SRC_DRV.h"
+#include "utils.h"
+#include "shared.h"
+
+/* Mark1: removed 'using namespace std' — std::byte ambiguity on core 3 / C++17 */
+
+/* ───────────── Common externs ───────────── */
+extern TFT_eSPI tft;
+extern PCF8574 pcf;
+
+/* ───────────── BLE namespaces ───────────── */
+namespace BleJammer {
+  void blejamSetup();
+  void blejamLoop();
+  void exit();
+}
+namespace BleSpoofer {
+  void spooferSetup();
+  void spooferLoop();
+  void exit();
+}
+namespace SourApple {
+  void sourappleSetup();
+  void sourappleLoop();
+  void exit();
+}
+namespace AirTagSpoofer {
+  void airTagSetup();
+  void airTagLoop();
+  void exit();
+}
+namespace AirTagSniffer {
+  void airTagSnifferSetup();
+  void airTagSnifferLoop();
+  void exit();
+}
+namespace BleSkimmer {
+  void bleSkimmerSetup();
+  void bleSkimmerLoop();
+  void exit();
+}
+/** Init NimBLE once (releases unused Classic BT RAM first). Safe to call repeatedly. */
+bool ensureBleStackReady();
+
+namespace BleScan {
+  void bleScanSetup();
+  void bleScanLoop();
+  void exit();
+  // Background BLE scanner: Mark 1.27 cooperative tick from loop task
+  // (was a 6 KB task racing feature entry on single-core C5).
+  void startBackgroundScanner();
+  void backgroundTick();
+  void stopBackgroundScan(); // Mark 1.28
+  bool bgRunning();
+  void requestImmediate();
+  // Last known BLE device count from background/foreground scans.
+  int  getLastCount();
+}
+
+/** One-shot NimBLE bring-up (releases Classic BT RAM first). Safe to call repeatedly. */
+bool ensureBleStackReady();
+namespace Scanner {
+  void scannerSetup();
+  void scannerLoop();
+  void exit();
+}
+namespace ProtoKill {
+  void prokillSetup();
+  void prokillLoop();
+  void exit();
+}
+namespace EsbSniffer {
+  void esbSnifferSetup();
+  void esbSnifferLoop();
+  void exit();
+}
+namespace EsbReplay {
+  void esbReplaySetup();
+  void esbReplayLoop();
+  void exit();
+}
+namespace MouseJack {
+  void mouseJackSetup();
+  void mouseJackLoop();
+  void exit();
+}
+namespace MouseJackInject {
+  void mouseJackInjectSetup();
+  void mouseJackInjectLoop();
+  void exit();
+}
+namespace BleSniffer {
+  void blesnifferSetup();
+  void blesnifferLoop();
+  void exit();
+}
+
+/* ───────────── SubGHz namespaces ───────────── */
+namespace replayat {
+  void ReplayAttackSetup();
+  void ReplayAttackLoop();
+  void ReplayAttackExit(); // Mark 1.22 cleanup
+}
+namespace SavedProfile {
+  void saveSetup();
+  void saveLoop();
+  void saveExit(); // Mark 1.22 cleanup
+}
+namespace subjammer {
+  void subjammerSetup();
+  void subjammerLoop();
+  void subjammerExit(); // Mark 1.22 cleanup
+}
+namespace SubBrute {
+  void subBruteSetup();
+  void subBruteLoop();
+  void subBruteExit(); // Mark 1.31
+}
+namespace jammingdetector {
+  void Setup();
+  void Loop();
+  void Exit(); // Mark 1.31
+}
+
+/* ───────────── WiFi namespaces ───────────── */
+namespace PacketMonitor {
+  void ptmSetup();
+  void ptmLoop();
+  void exit(); // Mark 1.31 idempotent, dispatcher-called
+}
+namespace BeaconSpammer {
+  void beaconSpamSetup();
+  void beaconSpamLoop();
+  void exit(); // Mark 1.31 idempotent, dispatcher-called
+}
+namespace DeauthDetect {
+  void deauthdetectSetup();
+  void deauthdetectLoop();
+  void exit(); // Mark 1.31 idempotent, dispatcher-called
+}
+namespace WifiScan {
+  void wifiscanSetup();
+  void wifiscanLoop();
+  void exit(); // Mark 1.31 idempotent, dispatcher-called
+  // Background WiFi scanner: Mark 1.27 cooperative tick from loop task.
+  void startBackgroundScanner();
+  void backgroundTick();
+  void stopBackgroundScan(); // Mark 1.28
+  bool bgRunning();
+  void requestImmediate();
+  // Last known WiFi network count from background/foreground scans.
+  int  getLastCount();
+  bool wifiCacheValidForReuse();
+  int  staWifiScanSync();
+  bool loadApListFromWifiCache(wifi_ap_record_t** ap_list, int* network_count,
+                               int (*compare_ap)(const void*, const void*));
+}
+namespace CaptivePortal {
+  void cportalSetup();
+  void cportalLoop();
+  void exit(); // Mark 1.31 idempotent, dispatcher-called
+}
+namespace Deauther {
+  void deautherSetup();
+  void deautherLoop();
+  void exit(); // Mark 1.31 idempotent, dispatcher-called
+}
+namespace ProbeRequestFlood {
+  void probeRequestFloodSetup();
+  void probeRequestFloodLoop();
+  void exit(); // Mark 1.31 idempotent, dispatcher-called
+}
+namespace HiddenSsidReveal {
+  void hiddenSsidSetup();
+  void hiddenSsidLoop();
+  void exit(); // Mark 1.31 idempotent, dispatcher-called
+}
+namespace WpsScanner {
+  void wpsScannerSetup();
+  void wpsScannerLoop();
+  void exit(); // Mark 1.31 idempotent, dispatcher-called
+}
+namespace ArpScanner {
+  void arpScannerSetup();
+  void arpScannerLoop();
+  void exit(); // Mark 1.31 idempotent, dispatcher-called
+}
+namespace KarmaAttack {
+  void karmaSetup();
+  void karmaLoop();
+  void exit(); // Mark 1.31 idempotent, dispatcher-called
+}
+namespace FirmwareUpdate {
+  void updateSetup();
+  void updateLoop();
+  void exit(); // Mark 1.33 teardown
+}
