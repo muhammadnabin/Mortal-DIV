@@ -4,6 +4,7 @@
 #include <cmath>
 #include <vector>
 #include "driver/gpio.h"
+#include "esp_system.h" // esp_reset_reason (System Monitor diagnostics)
 #include "Touchscreen.h"
 #include "config.h"
 #include "freertos/FreeRTOS.h"
@@ -1494,13 +1495,13 @@ void displayLogo(uint16_t color, int displayTime) {
   textY += 50;
   tft.setCursor(textX, textY);
   // Version is intentionally NOT obfuscated.
-  tft.print(ESP32DIV_VERSION);
+  tft.print(MORTALDIV_VERSION);
 
   Serial.println("==================================");
   serialPrintObf(OBF_PN, sizeof(OBF_PN), true);
   Serial.print("Developed by: "); serialPrintObf(OBF_DN, sizeof(OBF_DN), true);
   // Version is intentionally NOT obfuscated.
-  Serial.print("Version:      "); Serial.println(ESP32DIV_VERSION);
+  Serial.print("Version:      "); Serial.println(MORTALDIV_VERSION);
   Serial.print("Contact:      "); serialPrintObf(OBF_EM, sizeof(OBF_EM), true);
   Serial.print("GitHub:       "); serialPrintObf(OBF_GH, sizeof(OBF_GH), true);
   Serial.print("Website:      "); serialPrintObf(OBF_WB, sizeof(OBF_WB), true);
@@ -1853,8 +1854,8 @@ static const int SCREEN_W = 240;
 static const int BAR_H    = 22;
 static const int TITLE_Y  = BAR_H + 4;
 static const int TITLE_H  = 16;
-static const int ROW_H    = 32;
-static const int GAP_Y    = 4;
+static const int ROW_H    = 30;
+static const int GAP_Y    = 3;
 static const int PAD_X    = 12;
 static const int LABEL_W  = 92;
 static const int RADIUS   = 8;
@@ -1890,7 +1891,7 @@ static int  sel = 0;
 static bool dirtySettings = false;
 static bool uiDirty = false;
 
-static const char* items[] = {"Brightness", "NeoPixel", "Auto Scan", "Speaker", "HAT Switches"}; // Mark 1.30 +switch map info
+static const char* items[] = {"Brightness", "NeoPixel", "Auto Scan", "Speaker", "HAT Switches", "SD Backup"};
 static const int N = sizeof(items)/sizeof(items[0]);
 
 static uint8_t  last_brightness;
@@ -2147,7 +2148,10 @@ static void drawAll() {
   drawSpeaker(s.speakerEnabled, sel==3);
   drawCardStatic(4, sel==4); // HAT switch map info row
   tft.setTextFont(2); tft.setTextColor(UI_ICON, UI_BG);
-  tft.setCursor(SCREEN_W - PAD_X - 14, rowY(4) + 10); tft.print(">");
+  tft.setCursor(SCREEN_W - PAD_X - 14, rowY(4) + 9); tft.print(">");
+  drawCardStatic(5, sel==5); // SD export/import row
+  tft.setTextFont(2); tft.setTextColor(UI_ICON, UI_BG);
+  tft.setCursor(SCREEN_W - PAD_X - 14, rowY(5) + 9); tft.print(">");
 
   drawFooter(false, false);
 
@@ -2172,7 +2176,10 @@ static void redrawIfChanged() {
     drawCardStatic(3, sel==3);  drawSwitchWidgetRow(s.speakerEnabled, sel==3, 3);
     drawCardStatic(4, sel==4);
     tft.setTextFont(2); tft.setTextColor(UI_ICON, UI_BG);
-    tft.setCursor(SCREEN_W - PAD_X - 14, rowY(4) + 10); tft.print(">");
+    tft.setCursor(SCREEN_W - PAD_X - 14, rowY(4) + 9); tft.print(">");
+    drawCardStatic(5, sel==5);
+    tft.setTextFont(2); tft.setTextColor(UI_ICON, UI_BG);
+    tft.setCursor(SCREEN_W - PAD_X - 14, rowY(5) + 9); tft.print(">");
     last_sel = sel;
   } else {
     if (s.brightness != last_brightness) {
@@ -2299,6 +2306,67 @@ static void showHatSwitchInfo() {
   soundPlay(SoundFx::Back);
   drawAll();
 }
+// Settings SD backup: export/import /config/settings-export.json.
+// Import validates before applying (SettingsStore); on success the
+// imported values are re-applied to hardware immediately.
+static void showSdBackupPage() {
+  soundPlay(SoundFx::Select);
+  const char* status = "Export or import settings";
+  uint16_t statusCol = UI_DIM_TEXT;
+  for (;;) {
+    MortalUI::gridBg();
+    drawStatusBar(currentBatteryVoltage, true);
+    MortalUI::header("SD BACKUP", "SETTINGS EXPORT / IMPORT");
+    tft.setTextFont(1); tft.setTextColor(statusCol, UI_BG);
+    tft.setCursor(PAD_X, 64); tft.print(status);
+    tft.setTextColor(UI_DIM_TEXT, UI_BG);
+    tft.setCursor(PAD_X, 78); tft.print("/config/settings-export.json");
+    FeatureUI::drawButtonRect(8, 104, 224, 40, "EXPORT TO SD", FeatureUI::ButtonStyle::Primary);
+    FeatureUI::drawButtonRect(8, 156, 224, 40, "IMPORT FROM SD", FeatureUI::ButtonStyle::Secondary);
+    FeatureUI::drawButtonRect(8, 208, 224, 40, "BACK", FeatureUI::ButtonStyle::Secondary);
+    waitTouchLift();
+    bool acted = false;
+    while (!acted) {
+      if (isButtonPressed(BTN_SELECT)) { acted = true; status = nullptr; break; }
+      int tx, ty;
+      if (readTouchXY(tx, ty)) {
+        if (tx >= 8 && tx < 232 && ty >= 104 && ty < 144) {
+          saveSettingsIfDirty(); // export what is on screen, not stale file
+          const bool ok = settingsExportToSd();
+          status = ok ? "Exported OK" : "Export FAILED (SD?)";
+          statusCol = ok ? UI.ok : UI.warn;
+          soundPlay(ok ? SoundFx::Success : SoundFx::Error);
+          acted = true;
+        } else if (tx >= 8 && tx < 232 && ty >= 156 && ty < 196) {
+          const bool ok = settingsImportFromSd();
+          if (ok) {
+            auto& s = settings();
+            ::setBrightness(s.brightness);
+            neoPixelApply(s.neopixelEnabled, s.neopixelBrightness);
+            if (!s.speakerEnabled) soundStop();
+            if (s.autoWifiScan || s.autoBleScan) autoScanRequestImmediate();
+            dirtySettings = false; // import already saved primary+NVS
+            status = "Imported + applied OK";
+            statusCol = UI.ok;
+            soundPlay(SoundFx::Success);
+          } else {
+            status = "Import FAILED (file/board?)";
+            statusCol = UI.warn;
+            soundPlay(SoundFx::Error);
+          }
+          acted = true;
+        } else if (tx >= 8 && tx < 232 && ty >= 208 && ty < 248) {
+          acted = true; status = nullptr;
+        }
+      }
+      delay(20);
+    }
+    if (!status) break; // Back / SELECT
+  }
+  waitTouchLift();
+  soundPlay(SoundFx::Back);
+  drawAll();
+}
 static void handleTouch() {
   int tx, ty;
   static uint32_t lastToggleMs = 0;
@@ -2359,6 +2427,14 @@ static void handleTouch() {
     if (ty >= rr.y && ty <= rr.y + rr.h && switchArmed) {
       switchArmed = false;
       showHatSwitchInfo();
+    }
+    return;
+  }
+  if (sel == 5) { // SD backup (one open per touch)
+    Rect rr = rowRect(5);
+    if (ty >= rr.y && ty <= rr.y + rr.h && switchArmed) {
+      switchArmed = false;
+      showSdBackupPage();
     }
     return;
   }
@@ -2485,6 +2561,7 @@ void loop(){
     else if (sel==2)                   { applyAutoScan(true); }
     else if (sel==3)                   { applySpeaker(true); }
     else if (sel==4)                   { showHatSwitchInfo(); }
+    else if (sel==5)                   { showSdBackupPage(); }
     changedByButtons=true;
     lastActionMs = now;
   }
@@ -2507,26 +2584,60 @@ void loop(){
 // Advanced feature (Nabin request): live C5 system monitor.
 namespace SystemMonitor {
 static uint32_t s_last=0;
+static const char* resetReasonText() {
+  switch (esp_reset_reason()) {
+    case ESP_RST_POWERON:  return "POWER ON";
+    case ESP_RST_EXT:      return "EXT PIN";
+    case ESP_RST_SW:       return "SOFTWARE";
+    case ESP_RST_PANIC:    return "PANIC";
+    case ESP_RST_INT_WDT:  return "INT WDT";
+    case ESP_RST_TASK_WDT: return "TASK WDT";
+    case ESP_RST_WDT:      return "WDT";
+    case ESP_RST_DEEPSLEEP:return "DEEP SLEEP";
+    case ESP_RST_BROWNOUT: return "BROWNOUT";
+    case ESP_RST_SDIO:     return "SDIO";
+    default:               return "UNKNOWN";
+  }
+}
 static void draw(){
   MortalUI::gridBg(); MortalUI::header("SYSTEM MONITOR","NM-CYD-C5 // LIVE");
-  char b[64]; int y=66;
+  char b[64]; int y=57;
+  // Compact rows: 12 diagnostics fit 57..283, above the nav bar.
   auto row=[&](const char* k,const char* v,uint16_t c=GREEN){
-    MortalUI::panel(8,y,224,26,false);
-    tft.setTextFont(1); tft.setTextColor(UI_DIM_TEXT,MortalUI::PANEL); tft.setCursor(16,y+9); tft.print(k);
+    MortalUI::panel(8,y,224,17,false);
+    tft.setTextFont(1); tft.setTextColor(UI_DIM_TEXT,MortalUI::PANEL); tft.setCursor(16,y+5); tft.print(k);
     tft.setTextFont(2); tft.setTextColor(c,MortalUI::PANEL);
-    tft.setCursor(232-tft.textWidth(v),y+5); tft.print(v); y+=30; };
+    tft.setCursor(232-tft.textWidth(v),y+1); tft.print(v); y+=19; };
+  row("FIRMWARE", MORTALDIV_VERSION, MortalUI::CYAN);
   snprintf(b,sizeof(b),"%u MHz",(unsigned)getCpuFrequencyMhz()); row("CPU",b);
   snprintf(b,sizeof(b),"%u KB",(unsigned)(ESP.getFreeHeap()/1024)); row("FREE HEAP",b);
   snprintf(b,sizeof(b),"%u KB",(unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)/1024)); row("LARGEST BLOCK",b);
-  snprintf(b,sizeof(b),"%u KB",(unsigned)(ESP.getFreePsram()/1024)); row("FREE PSRAM",b,MortalUI::CYAN);
+  // Loop-task stack headroom (high-water mark, bytes -> KB).
+  snprintf(b,sizeof(b),"%u KB",(unsigned)(uxTaskGetStackHighWaterMark(nullptr)/1024)); row("STACK FREE",b);
+  snprintf(b,sizeof(b),"%u / %u MB",(unsigned)(ESP.getFreePsram()/(1024*1024)),
+           (unsigned)(ESP.getPsramSize()/(1024*1024))); row("PSRAM FREE",b,MortalUI::CYAN);
+  snprintf(b,sizeof(b),"%u MB",(unsigned)(ESP.getFlashChipSize()/(1024*1024))); row("FLASH",b,MortalUI::CYAN);
   snprintf(b,sizeof(b),"%.1f C",temperatureRead()); row("CHIP TEMP",b,MortalUI::YELLOW);
+  row("LAST RESET",resetReasonText(),
+      esp_reset_reason()==ESP_RST_BROWNOUT||esp_reset_reason()==ESP_RST_PANIC?RED:GREEN);
   uint32_t up=millis()/1000; snprintf(b,sizeof(b),"%02u:%02u:%02u",(unsigned)(up/3600),(unsigned)(up/60%60),(unsigned)(up%60)); row("UPTIME",b);
   row("SD CARD",isSDCardAvailable(false)?"READY":"NONE",isSDCardAvailable(false)?GREEN:RED);
+  // Honest battery: NM-CYD-C5 has no battery ADC (BATTERY_ADC_PIN=-1),
+  // so no percentage/voltage is invented; USB power is reported.
   if(currentBatteryVoltage>0.05f){snprintf(b,sizeof(b),"%.2f V",currentBatteryVoltage);row("BATTERY",b);}
   else row("BATTERY","USB / n/a",MortalUI::CYAN);
   drawStatusBar(currentBatteryVoltage,true);
 }
-void setup(){ setTouchNavLabels(nullptr,nullptr,"Exit",nullptr,nullptr); s_last=0; draw(); }
+void setup(){
+  setTouchNavLabels(nullptr,nullptr,"Exit",nullptr,nullptr); s_last=0; draw();
+  // One-line diagnostics snapshot for serial logs / bug reports.
+  Serial.printf("[diag] %s reset=%s heap=%u largest=%u stackFree=%u psram=%u flash=%u sd=%d\n",
+    MORTALDIV_VERSION, resetReasonText(), (unsigned)ESP.getFreeHeap(),
+    (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+    (unsigned)uxTaskGetStackHighWaterMark(nullptr),
+    (unsigned)ESP.getPsramSize(), (unsigned)ESP.getFlashChipSize(),
+    isSDCardAvailable(false) ? 1 : 0);
+}
 void loop(){
   if(featureExitButtonPressed()){ feature_exit_requested=true; return; }
   if(millis()-s_last>1000){ s_last=millis(); draw(); }
