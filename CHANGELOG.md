@@ -1,5 +1,19 @@
 # Changelog — Mortal DIV
 
+## Mark 1.0.0 — OTA/keyboard fix (2026-12-22)
+
+- GitHub OTA `HTTP -1` fix: 20 s connect/read + 30 s TLS handshake
+  timeouts (implicit 5 s connect timeout was the root cause), DNS
+  pre-check with public-DNS retry, heap report, 3 API attempts
+  (tag → latest → tag) with fresh TLS clients, mbedTLS error shown,
+  error screens wait for Back, github.com expanded-assets digest +
+  direct asset URL fallback (SHA-256 still REQUIRED, fail-closed),
+  download retries. Devices on the old OTA need one cable/SD flash
+  to receive this fix.
+- Keyboard: edge-triggered keys; `<`/Del delete one character per
+  tap (was wiping the whole text while held), controlled long-press
+  repeat (450 ms delay, then 1 char / 120 ms).
+
 ## Mark 1.0.0 — 2026-12-22
 
 First Mortal DIV release for NM-CYD-C5 + NM-RF-HAT (ESP32-C5,

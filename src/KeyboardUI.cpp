@@ -216,6 +216,36 @@ void showEmptyError(const OnScreenKeyboardConfig& cfg) {
   tft.print(cfg.emptyErrorMsg);
 }
 
+
+/* Delete exactly ONE character. Field bug: the touch loop never
+ * waited for finger release, so one press of '<' / Del re-fired
+ * every loop iteration (~30 ms) and wiped the whole text.
+ * Now: keys are edge-triggered (one action per press, re-arm on
+ * release); delete additionally repeats only after a 450 ms
+ * hold, then one character per 120 ms while held. */
+static bool kbDeleteOne(String& text) {
+  if (text.length() == 0) return false;
+  text.remove(text.length() - 1);
+  return true;
+}
+static void kbDeleteLongPress(String& text, const OnScreenKeyboardConfig& cfg,
+                              bool cursorOn) {
+  const unsigned long pressStart = millis();
+  unsigned long lastRepeat = pressStart;
+  int tx, ty;
+  while (readKeyboardTouch(tx, ty)) {
+    const unsigned long now = millis();
+    if (now - pressStart >= 450 && now - lastRepeat >= 120) {
+      if (kbDeleteOne(text)) {
+        soundPlay(SoundFx::Key);
+        drawInputField(text, cursorOn, cfg.maskInput);
+      }
+      lastRepeat = now;
+    }
+    delay(10);
+  }
+}
+
 bool handleKeyPress(char c, String& text, uint8_t maxLen,
                     bool& upperCase, bool& symbolMode,
                     uint8_t row, size_t col, size_t rowLen) {
@@ -283,6 +313,7 @@ OnScreenKeyboardResult showOnScreenKeyboard(const OnScreenKeyboardConfig& cfg,
   drawButtons(cfg);
 
   uint8_t shuffleIndex = 0;
+  bool touchArmed = true; // one action per press; re-arm on release
 
   while (true) {
 
@@ -295,9 +326,15 @@ OnScreenKeyboardResult showOnScreenKeyboard(const OnScreenKeyboardConfig& cfg,
 
     int tx, ty;
     if (!readKeyboardTouch(tx, ty)) {
+      touchArmed = true;
       delay(10);
       continue;
     }
+    if (!touchArmed) { // finger still down from last action
+      delay(10);
+      continue;
+    }
+    touchArmed = false;
 
     if(cfg.maskInput && tx>=INPUT_X+INPUT_W-58 && ty>=INPUT_Y && ty<=INPUT_Y+INPUT_H){kbMasked=!kbMasked;soundPlay(SoundFx::Move);drawInputField(res.text,cursorOn,true);dismissKeyboardTouch();continue;}
     // Mark 1.31: no 80ms pre-delay; sound at touch below
@@ -342,6 +379,7 @@ OnScreenKeyboardResult showOnScreenKeyboard(const OnScreenKeyboardConfig& cfg,
 
           drawKeyboardKeys(activeRows, activeRowCount, upperCase, symbolMode);
           drawInputField(res.text, cursorOn, cfg.maskInput);
+          if (c == '<') kbDeleteLongPress(res.text, cfg, cursorOn);
           hitSomething = true;
           break;
         }
@@ -371,10 +409,10 @@ OnScreenKeyboardResult showOnScreenKeyboard(const OnScreenKeyboardConfig& cfg,
         shuffleIndex = (shuffleIndex + 1) % cfg.shuffleCount;
         drawInputField(res.text, cursorOn, cfg.maskInput);
       } else {
-        if (res.text.length() > 0) {
-          res.text.remove(res.text.length() - 1);
+        if (kbDeleteOne(res.text)) {
           drawInputField(res.text, cursorOn, cfg.maskInput);
         }
+        kbDeleteLongPress(res.text, cfg, cursorOn);
       }
       continue;
     }

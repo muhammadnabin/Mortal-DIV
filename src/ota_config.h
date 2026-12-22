@@ -23,3 +23,15 @@
 #ifndef GITHUB_OTA_ASSET_MATCH
 #define GITHUB_OTA_ASSET_MATCH "NM-CYD-C5"
 #endif
+/* Release tag + exact app asset file. OTA tries the API
+ * (releases/tags/<tag>, then releases/latest), and if the API
+ * is unreachable/rate-limited falls back to github.com
+ * expanded_assets for the SHA-256 digest + the direct
+ * releases/download/<tag>/<asset> URL. Update these two with
+ * the version when a new Mark is published. */
+#ifndef GITHUB_OTA_TAG
+#define GITHUB_OTA_TAG "mark-1.0.0"
+#endif
+#ifndef GITHUB_OTA_ASSET_FILE
+#define GITHUB_OTA_ASSET_FILE "Mortal-DIV-Mark1.0.0-NM-CYD-C5.app.bin"
+#endif

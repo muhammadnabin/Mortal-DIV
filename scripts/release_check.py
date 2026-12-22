@@ -73,7 +73,7 @@ def main():
         ("1,587", "README TV-B-Gone Full count 1,587"),
         ("407", "README TV-B-Gone Quick count 407"),
         ("1,630", "README TV-B-Gone database 1,630"),
-        ("no dedicated Switch 5 feature", "README Switch 5 honest claim"),
+        ("RF433 capture / replay (main menu)", "README Switch 5 RF433 claim"),
         ("app0", "README app-only slot caveat"),
         ("REQUIRED", "README OTA digest required"),
         ("fail-closed", "README OTA digest fail-closed"),

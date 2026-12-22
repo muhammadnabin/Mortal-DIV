@@ -125,6 +125,30 @@ Exact OTA rules and limits:
 - OTA updates the app slot only. It cannot change the bootloader or
   partition table; a release that needs a new partition layout must
   be installed with the factory image at 0x0.
+- Robust connection handling: 20 s connect/read timeouts and a 30 s
+  TLS handshake timeout (the old implicit 5 s connect timeout caused
+  `GitHub HTTP -1` on slow links), DNS pre-check for
+  `api.github.com`/`github.com` with a public-DNS (1.1.1.1) retry,
+  heap report, and up to 3 API attempts
+  (`releases/tags/mark-1.0.0`, then `releases/latest`, then the tag
+  again) with fresh CA-verified TLS clients. The screen shows each
+  stage, the HTTP code and the mbedTLS error; error screens stay up
+  until Back is tapped.
+- If the API is unreachable or rate-limited (unauthenticated GitHub
+  API allows 60 requests/hour per IP), OTA falls back to
+  `github.com`: the release expanded-assets page provides the asset
+  SHA-256 digest and the download uses the direct
+  `releases/download/mark-1.0.0/Mortal-DIV-Mark1.0.0-NM-CYD-C5.app.bin`
+  URL — still CA-verified TLS, digest still REQUIRED and verified
+  after download. Download connect failures are retried (API asset
+  URL first, then the direct URL).
+- A device running firmware with the old broken OTA cannot fetch
+  this fix over OTA: flash the factory image at 0x0 (or the app
+  image / SD `firmware.bin`) once by cable/SD, after which GitHub
+  OTA works from the device.
+- On-screen keyboard: one tap = one character; the `<` key and the
+  Del button delete exactly one character per tap, and holding
+  delete repeats one character at a time after a short delay.
 
 ### Option 4 — SD update
 
