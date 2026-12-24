@@ -148,6 +148,7 @@ static bool settingsSaveNvs() {
   putBool("neopixel", s.neopixelEnabled);
   putU8("neoBright", s.neopixelBrightness);
   putBool("speaker", s.speakerEnabled);
+  putU8("volume", s.volumePercent > 100 ? 100 : s.volumePercent);
   putBool("autoWifi", s.autoWifiScan);
   putBool("autoBle", s.autoBleScan);
   putU16("txMin", s.touchXMin);
@@ -178,6 +179,7 @@ static bool settingsLoadNvs() {
   s.neopixelEnabled = prefs.getBool("neopixel", s.neopixelEnabled);
   s.neopixelBrightness = prefs.getUChar("neoBright", s.neopixelBrightness); if (s.neopixelBrightness > 64) s.neopixelBrightness = 64;
   s.speakerEnabled  = prefs.getBool("speaker", s.speakerEnabled);
+  s.volumePercent   = prefs.getUChar("volume", s.volumePercent); if (s.volumePercent > 100) s.volumePercent = 100;
   s.autoWifiScan    = prefs.getBool("autoWifi", s.autoWifiScan);
   s.autoBleScan     = prefs.getBool("autoBle", s.autoBleScan);
   if (prefs.getString("board", "") == TOUCH_PROFILE_ID &&
@@ -240,6 +242,7 @@ void settingsLoadSpeakerEarly() {
   Preferences prefs;
   if (!prefs.begin("mortaldiv", true)) return;
   g_settings.speakerEnabled = prefs.getBool("speaker", g_settings.speakerEnabled);
+  g_settings.volumePercent = prefs.getUChar("volume", g_settings.volumePercent); if (g_settings.volumePercent > 100) g_settings.volumePercent = 100;
   g_settings.brightness = prefs.getUChar("brightness", g_settings.brightness);
   g_settings.autoWifiScan = prefs.getBool("autoWifi", g_settings.autoWifiScan);
   g_settings.autoBleScan = prefs.getBool("autoBle", g_settings.autoBleScan);
@@ -273,6 +276,7 @@ bool settingsLoad() {
   s.neopixelBrightness = doc["neopixelBrightness"] | s.neopixelBrightness; if (s.neopixelBrightness > 64) s.neopixelBrightness = 64;
 
   s.speakerEnabled  = doc["speakerEnabled"]  | s.speakerEnabled;
+  s.volumePercent   = doc["volumePercent"]   | s.volumePercent; if (s.volumePercent > 100) s.volumePercent = 100;
   s.autoWifiScan    = doc["autoWifiScan"]    | s.autoWifiScan;
   s.autoBleScan     = doc["autoBleScan"]     | s.autoBleScan;
 
@@ -334,6 +338,7 @@ bool settingsSave() {
   doc["neopixelBrightness"] = s.neopixelBrightness;
 
   doc["speakerEnabled"]  = s.speakerEnabled;
+  doc["volumePercent"]   = s.volumePercent;
   doc["autoWifiScan"]    = s.autoWifiScan;
   doc["autoBleScan"]     = s.autoBleScan;
 
@@ -374,6 +379,7 @@ static bool settingsWriteJsonTo(const char* path) {
   doc["neopixelEnabled"] = s.neopixelEnabled;
   doc["neopixelBrightness"] = s.neopixelBrightness;
   doc["speakerEnabled"]  = s.speakerEnabled;
+  doc["volumePercent"]   = s.volumePercent;
   doc["autoWifiScan"]    = s.autoWifiScan;
   doc["autoBleScan"]     = s.autoBleScan;
   JsonObject t = doc.createNestedObject("touch");
@@ -412,6 +418,7 @@ bool settingsImportFromSd() {
   next.neopixelBrightness = doc["neopixelBrightness"] | next.neopixelBrightness;
   if (next.neopixelBrightness > 64) next.neopixelBrightness = 64;
   next.speakerEnabled = doc["speakerEnabled"] | next.speakerEnabled;
+  next.volumePercent = doc["volumePercent"] | next.volumePercent; if (next.volumePercent > 100) next.volumePercent = 100;
   next.autoWifiScan = doc["autoWifiScan"] | next.autoWifiScan;
   next.autoBleScan = doc["autoBleScan"] | next.autoBleScan;
   if (next.autoWifiScan != next.autoBleScan) {

@@ -1854,8 +1854,8 @@ static const int SCREEN_W = 240;
 static const int BAR_H    = 22;
 static const int TITLE_Y  = BAR_H + 4;
 static const int TITLE_H  = 16;
-static const int ROW_H    = 30;
-static const int GAP_Y    = 3;
+static const int ROW_H    = 27;
+static const int GAP_Y    = 2;
 static const int PAD_X    = 12;
 static const int LABEL_W  = 92;
 static const int RADIUS   = 8;
@@ -1891,7 +1891,7 @@ static int  sel = 0;
 static bool dirtySettings = false;
 static bool uiDirty = false;
 
-static const char* items[] = {"Brightness", "NeoPixel", "Auto Scan", "Speaker", "HAT Switches", "SD Backup"};
+static const char* items[] = {"Brightness", "NeoPixel", "Auto Scan", "Speaker", "Volume", "HAT Switches", "SD Backup"};
 static const int N = sizeof(items)/sizeof(items[0]);
 
 static uint8_t  last_brightness;
@@ -1900,6 +1900,7 @@ static bool     last_neopixel;
 static uint8_t  last_neoBright; // Mark 1.22
 static bool     last_autoScan;
 static bool     last_speaker;
+static uint8_t  last_volume;
 static int      last_sel;
 
 static bool dragging = false;
@@ -1985,6 +1986,40 @@ static void drawBrightness(uint8_t v, bool selected) {
   drawBrightnessWidget(v, selected);
 }
 
+static Rect rVolumeTrack(){
+  Rect r = rowRect(4);
+  int left  = r.x + LABEL_W + 6;
+  int right = r.x + r.w - 44;
+  int w     = max(70, right - left);
+  return makeRect(left, r.y + (r.h/2 - 8), w, 16);
+}
+static void drawVolumeWidget(uint8_t v, bool selected) {
+  if (v > 100) v = 100;
+  tft.startWrite();
+  wipeSwitchWidgetArea(4);
+  Rect tr = rVolumeTrack();
+  tft.fillRoundRect(tr.x, tr.y, tr.w, tr.h, tr.h/2, UI_BG);
+  tft.drawRoundRect(tr.x, tr.y, tr.w, tr.h, tr.h/2, cardEdge);
+  int fw = (int)((uint32_t)v * tr.w / 100u);
+  if (fw > 2) tft.fillRoundRect(tr.x, tr.y, fw, tr.h, tr.h/2, UI_ICON);
+  int d = 18;
+  int kx = tr.x + (int)((uint32_t)v * (tr.w - d) / 100u);
+  tft.fillCircle(kx + d/2, tr.y + tr.h/2, d/2, UI_FG);
+  tft.drawCircle(kx + d/2, tr.y + tr.h/2, d/2, selected ? UI_ICON : UI_FG);
+  int bx = tr.x + tr.w + 6, by = tr.y - 2, bw = 34, bh = tr.h + 4;
+  tft.fillRoundRect(bx, by, bw, bh, 4, cardBG);
+  tft.drawRoundRect(bx, by, bw, bh, 4, cardEdge);
+  setLabelFont();
+  tft.setTextColor(textStrong, cardBG);
+  char buf[8]; snprintf(buf,sizeof(buf),"%u%%", v);
+  tft.setCursor(bx+3, by+2);
+  tft.print(buf);
+  tft.endWrite();
+}
+static void drawVolume(uint8_t v, bool selected) {
+  drawCardStatic(4, selected);
+  drawVolumeWidget(v, selected);
+}
 static Rect rAccentSwatch() {
   Rect r = rowRect(1);
   int sw = 18;
@@ -2146,12 +2181,13 @@ static void drawAll() {
   bool autoScan = (s.autoWifiScan || s.autoBleScan);
   drawAutoScan(autoScan, sel==2);
   drawSpeaker(s.speakerEnabled, sel==3);
-  drawCardStatic(4, sel==4); // HAT switch map info row
+  drawVolume(s.volumePercent, sel==4);
+  drawCardStatic(5, sel==5); // HAT switch map info row
   tft.setTextFont(2); tft.setTextColor(UI_ICON, UI_BG);
-  tft.setCursor(SCREEN_W - PAD_X - 14, rowY(4) + 9); tft.print(">");
-  drawCardStatic(5, sel==5); // SD export/import row
+  tft.setCursor(SCREEN_W - PAD_X - 14, rowY(5) + 8); tft.print(">");
+  drawCardStatic(6, sel==6); // SD export/import row
   tft.setTextFont(2); tft.setTextColor(UI_ICON, UI_BG);
-  tft.setCursor(SCREEN_W - PAD_X - 14, rowY(5) + 9); tft.print(">");
+  tft.setCursor(SCREEN_W - PAD_X - 14, rowY(6) + 8); tft.print(">");
 
   drawFooter(false, false);
 
@@ -2162,6 +2198,7 @@ static void drawAll() {
   last_neoBright  = s.neopixelBrightness; // Mark 1.22
   last_autoScan     = autoScan;
   last_speaker      = s.speakerEnabled;
+  last_volume       = s.volumePercent;
   uiDirty = false;
 }
 
@@ -2174,12 +2211,13 @@ static void redrawIfChanged() {
     bool autoScan = (s.autoWifiScan || s.autoBleScan);
     drawCardStatic(2, sel==2);  drawSwitchWidgetRow(autoScan, sel==2, 2);
     drawCardStatic(3, sel==3);  drawSwitchWidgetRow(s.speakerEnabled, sel==3, 3);
-    drawCardStatic(4, sel==4);
-    tft.setTextFont(2); tft.setTextColor(UI_ICON, UI_BG);
-    tft.setCursor(SCREEN_W - PAD_X - 14, rowY(4) + 9); tft.print(">");
+    drawCardStatic(4, sel==4);  drawVolumeWidget(s.volumePercent, sel==4);
     drawCardStatic(5, sel==5);
     tft.setTextFont(2); tft.setTextColor(UI_ICON, UI_BG);
-    tft.setCursor(SCREEN_W - PAD_X - 14, rowY(5) + 9); tft.print(">");
+    tft.setCursor(SCREEN_W - PAD_X - 14, rowY(5) + 8); tft.print(">");
+    drawCardStatic(6, sel==6);
+    tft.setTextFont(2); tft.setTextColor(UI_ICON, UI_BG);
+    tft.setCursor(SCREEN_W - PAD_X - 14, rowY(6) + 8); tft.print(">");
     last_sel = sel;
   } else {
     if (s.brightness != last_brightness) {
@@ -2200,6 +2238,10 @@ static void redrawIfChanged() {
     if (s.speakerEnabled != last_speaker) {
       drawSwitchWidgetRow(s.speakerEnabled, sel==3, 3);
       last_speaker = s.speakerEnabled;
+    }
+    if (s.volumePercent != last_volume) {
+      drawVolumeWidget(s.volumePercent, sel==4);
+      last_volume = s.volumePercent;
     }
   }
 
@@ -2251,6 +2293,15 @@ static bool applySpeaker(bool en){
   s.speakerEnabled = en;
   if (!en) soundStop(); else soundPlay(SoundFx::ToggleOn); // Mark 1.26
   dirtySettings = true; uiDirty = true; lastChangeMs = millis();
+  return true;
+}
+static bool applyVolume(uint8_t v, bool preview){
+  if (v > 100) v = 100;
+  auto& s = settings();
+  if (s.volumePercent == v) return false;
+  s.volumePercent = v;
+  dirtySettings = true; uiDirty = true; lastChangeMs = millis();
+  if (preview && s.speakerEnabled && v > 0) soundPlay(SoundFx::Select);
   return true;
 }
 static bool applyAutoScan(bool en){
@@ -2373,6 +2424,7 @@ static void handleTouch() {
   static bool accentArmed = true;
   static bool switchArmed = true; // Mark 1.21: one toggle per touch
   if (!readTouchXY(tx, ty)) {
+    if (dragging) saveSettingsIfDirty(); // slider change saves persistently on release
     dragging = false;
     accentArmed = true;
     switchArmed = true;
@@ -2422,16 +2474,16 @@ static void handleTouch() {
       sel = i; break;
     }
   }
-  if (sel == 4) { // HAT switch info (one open per touch)
-    Rect rr = rowRect(4);
+  if (sel == 5) { // HAT switch info (one open per touch)
+    Rect rr = rowRect(5);
     if (ty >= rr.y && ty <= rr.y + rr.h && switchArmed) {
       switchArmed = false;
       showHatSwitchInfo();
     }
     return;
   }
-  if (sel == 5) { // SD backup (one open per touch)
-    Rect rr = rowRect(5);
+  if (sel == 6) { // SD backup (one open per touch)
+    Rect rr = rowRect(6);
     if (ty >= rr.y && ty <= rr.y + rr.h && switchArmed) {
       switchArmed = false;
       showSdBackupPage();
@@ -2478,6 +2530,20 @@ static void handleTouch() {
         lastToggleMs = now;
         switchArmed = false;
       }
+    }
+  } else if (sel == 4) {
+    Rect tr = rVolumeTrack();
+    if (tx >= tr.x - 6 && tx <= tr.x+tr.w+6 && ty >= tr.y-10 && ty <= tr.y+tr.h+10) {
+      dragging = true;
+      long rel = tx - tr.x;
+      if (rel < 0) rel = 0;
+      if (rel > tr.w-1) rel = tr.w-1;
+      uint8_t v = (uint8_t)((rel * 100L) / (tr.w - 1));
+      // preview beep at most every 250ms while dragging
+      static uint32_t lastVolPreviewMs = 0;
+      uint32_t now = millis();
+      bool preview = (now - lastVolPreviewMs > 250);
+      if (applyVolume(v, preview) && preview) lastVolPreviewMs = now;
     }
   } else if (sel == 2 || sel == 3) {
     Rect tr = rSwitchTrack(sel);
@@ -2551,6 +2617,7 @@ void loop(){
     else if (sel==1)                   { applyNeoPixel(false); }
     else if (sel==2)                   { applyAutoScan(false); }
     else if (sel==3)                   { applySpeaker(false); }
+    else if (sel==4)                   { applyVolume(s.volumePercent>5? s.volumePercent-5:0, true); saveSettingsIfDirty(); }
     changedByButtons=true;
     lastActionMs = now;
   }
@@ -2560,8 +2627,9 @@ void loop(){
     else if (sel==1)                   { applyNeoPixel(true); }
     else if (sel==2)                   { applyAutoScan(true); }
     else if (sel==3)                   { applySpeaker(true); }
-    else if (sel==4)                   { showHatSwitchInfo(); }
-    else if (sel==5)                   { showSdBackupPage(); }
+    else if (sel==4)                   { applyVolume(s.volumePercent<95? s.volumePercent+5:100, true); saveSettingsIfDirty(); }
+    else if (sel==5)                   { showHatSwitchInfo(); }
+    else if (sel==6)                   { showSdBackupPage(); }
     changedByButtons=true;
     lastActionMs = now;
   }

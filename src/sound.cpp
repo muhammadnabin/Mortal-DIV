@@ -6,12 +6,14 @@
  * dedicated tone task + queue created once in setup, LEDC attach-once
  * (10-bit), ledcWriteTone retune + ledcWrite duty after it, never
  * detach, never delay() on a caller, no second LEDC owner.
- * Duty is capped far below the 50% square-wave maximum (512/1023):
- * the SC8002B amp + mini speaker is a ~0.3-0.5 W load, and Mark 1.25
- * left tones running inside feature loops (poll stop starved), which
- * held that load on continuously until freeze/brownout restart.
- * Frequencies stay in the 220 Hz-2.7 kHz band where the little
- * speaker is efficient; above ~3 kHz output falls off fast. */
+ * Mark 1.0.0 buzzer retune (2026-12-24): Nabin replaced the mini
+ * speaker with a passive magnetic buzzer on the speaker port. The old
+ * speaker tuning (duty capped 55-120/1023, most tones 330 Hz-1.6 kHz)
+ * was very quiet on the buzzer. A passive magnetic buzzer is loudest
+ * near its ~2-2.5 kHz resonance driven by a full 50% square wave, so
+ * every tone now sits in the 1.85-2.65 kHz band at near-full duty.
+ * Notes stay short with silence gaps and the task always silences
+ * after each note, so no continuous load (the Mark 1.25 failure). */
 
 #if defined(BOARD_NM_CYD_C5) && BUZZER_PIN >= 0
 #define SOUND_HW 1
@@ -25,57 +27,53 @@ namespace {
 struct Note {
   uint16_t hz;    // 0 = silence gap
   uint16_t ms;
-  uint16_t duty;  // 10-bit, capped <= 120 (~12%)
+  uint16_t duty;  // 10-bit; 512 = 50% square wave (buzzer loudest)
 };
 
-constexpr uint16_t kDutySoft = 55;  // Mark 1.27 lower: amp current margin
-constexpr uint16_t kDutyMed  = 85;
-constexpr uint16_t kDutyFull = 120;  // cap ~12%: never near 512 (50%)
+constexpr uint16_t kDutySoft = 384;  // ~37%: still clearly audible tick
+constexpr uint16_t kDutyMed  = 448;
+constexpr uint16_t kDutyFull = 512;  // 50%: full drive, no attenuation
 
-/* Distinct effect per place: pitch, rhythm AND duty differ, so each
- * action is recognisable by ear (Mark 1.27, Nabin: "same everywhere,
- * no vibe"). Frequencies 330 Hz-2.7 kHz (small-speaker band), duty
- * capped ~12% and notes short with silence gaps: average amp current
- * stays a fraction of the Mark 1.25 continuous-buzzer load, and no
- * effect coincides with radio TX bursts at full duty. */
-const Note kBoot[] = {  // Mark 1.30: hacking intro, total 2400ms = skull
-  // animation length (10 frames x 120ms x 2), so sound and skull
-  // start together and finish together (was ~595ms, ended mid-skull).
-  {523, 120, kDutySoft}, {784, 120, kDutySoft}, {1046, 120, kDutyMed},
-  {1568, 120, kDutyMed}, {0, 120, 0}, {2093, 120, kDutyMed},
-  {1568, 120, kDutySoft}, {2093, 120, kDutyMed}, {2637, 120, kDutyFull},
-  {0, 120, 0}, {1318, 120, kDutySoft}, {1568, 120, kDutyMed},
-  {2093, 120, kDutyMed}, {1568, 120, kDutySoft}, {1046, 120, kDutySoft},
-  {1568, 120, kDutyMed}, {2093, 120, kDutyFull}, {2637, 240, kDutyFull},
-  {2093, 120, kDutyMed},
+/* Distinct effect per place: pitch contour, rhythm AND duty differ,
+ * so each action is recognisable by ear. All tones remapped into the
+ * passive magnetic buzzer resonance band (1.85-2.65 kHz); contours
+ * and rhythms preserved from the speaker tuning. */
+const Note kBoot[] = {  // hacking intro, total 2400ms = skull animation
+  {1865, 120, kDutyMed}, {1975, 120, kDutyMed}, {2093, 120, kDutyFull},
+  {2349, 120, kDutyFull}, {0, 120, 0}, {2489, 120, kDutyFull},
+  {2349, 120, kDutyMed}, {2489, 120, kDutyFull}, {2637, 120, kDutyFull},
+  {0, 120, 0}, {2217, 120, kDutyMed}, {2349, 120, kDutyFull},
+  {2489, 120, kDutyFull}, {2349, 120, kDutyMed}, {2093, 120, kDutyMed},
+  {2349, 120, kDutyFull}, {2489, 120, kDutyFull}, {2637, 240, kDutyFull},
+  {2489, 120, kDutyFull},
 };  // 18x120 + 240 = 2400ms
-const Note kSelect[]    = {{1318, 22, kDutyMed}, {1975, 40, kDutyMed}}; // Mark 1.28 snappier
-const Note kBack[]      = {{1568, 22, kDutyMed}, {1046, 42, kDutySoft}};
-const Note kMove[]      = {{880, 15, kDutySoft}};
-const Note kKey[]       = {{2349, 12, kDutySoft}};
+const Note kSelect[]    = {{2093, 30, kDutyFull}, {2489, 55, kDutyFull}};
+const Note kBack[]      = {{2489, 30, kDutyFull}, {1975, 55, kDutyMed}};
+const Note kMove[]      = {{1865, 25, kDutyMed}};
+const Note kKey[]       = {{2637, 20, kDutyMed}};
 const Note kScanStart[] = {  // upward sweep
-  {784, 45, kDutySoft}, {1046, 45, kDutySoft},
-  {1318, 45, kDutyMed}, {1760, 75, kDutyMed},
+  {1865, 50, kDutyMed}, {2093, 50, kDutyFull},
+  {2349, 50, kDutyFull}, {2637, 85, kDutyFull},
 };
 const Note kScanDone[]  = {  // downward sweep + resolve
-  {1760, 40, kDutyMed}, {1318, 40, kDutyMed},
-  {1046, 40, kDutySoft}, {1568, 90, kDutyFull},
+  {2637, 45, kDutyFull}, {2349, 45, kDutyFull},
+  {2093, 45, kDutyMed}, {2489, 100, kDutyFull},
 };
-const Note kRadar[]     = {{1568, 35, kDutyFull}, {0, 70, 0}, {1568, 30, kDutySoft}};  // ping + echo
-const Note kDetect[]    = {{2637, 35, kDutyFull}, {0, 25, 0}, {2637, 50, kDutyFull}};
-const Note kCard[]      = {{1046, 35, kDutyMed}, {1318, 35, kDutyMed}, {1568, 70, kDutyFull}};
-const Note kCapture[]   = {{2093, 25, kDutyFull}, {0, 20, 0}, {1318, 45, kDutyMed}};
-const Note kJam[]       = {{392, 60, kDutyMed}, {0, 30, 0}, {392, 60, kDutyMed}, {0, 30, 0}, {523, 80, kDutyMed}};
-const Note kIrSend[]    = {{2637, 30, kDutyMed}, {1975, 30, kDutyMed}, {1318, 50, kDutySoft}};
-const Note kGpsFix[]    = {{784, 50, kDutySoft}, {1046, 50, kDutyMed}, {1568, 100, kDutyFull}};
+const Note kRadar[]     = {{2349, 45, kDutyFull}, {0, 70, 0}, {2349, 35, kDutyMed}};  // ping + echo
+const Note kDetect[]    = {{2637, 45, kDutyFull}, {0, 25, 0}, {2637, 65, kDutyFull}};
+const Note kCard[]      = {{2093, 45, kDutyFull}, {2349, 45, kDutyFull}, {2637, 85, kDutyFull}};
+const Note kCapture[]   = {{2637, 35, kDutyFull}, {0, 20, 0}, {2093, 60, kDutyFull}};
+const Note kJam[]       = {{1865, 70, kDutyFull}, {0, 30, 0}, {1865, 70, kDutyFull}, {0, 30, 0}, {1975, 90, kDutyFull}};
+const Note kIrSend[]    = {{2637, 40, kDutyFull}, {2349, 40, kDutyFull}, {1975, 65, kDutyMed}};
+const Note kGpsFix[]    = {{1975, 60, kDutyMed}, {2349, 60, kDutyFull}, {2637, 120, kDutyFull}};
 const Note kSuccess[]   = {
-  {1046, 45, kDutyMed}, {1318, 45, kDutyMed},
-  {1568, 45, kDutyMed}, {2093, 100, kDutyFull},
+  {2093, 55, kDutyFull}, {2349, 55, kDutyFull},
+  {2489, 55, kDutyFull}, {2637, 120, kDutyFull},
 };
-const Note kError[]     = {{392, 90, kDutyMed}, {0, 30, 0}, {330, 130, kDutyMed}};
-const Note kSend[]      = {{1568, 35, kDutyMed}, {2349, 35, kDutyMed}, {1568, 60, kDutyMed}};
-const Note kToggleOn[]  = {{1046, 35, kDutySoft}, {1568, 55, kDutySoft}};
-const Note kToggleOff[] = {{1568, 30, kDutySoft}, {1046, 30, kDutySoft}, {784, 70, kDutySoft}}; // Mark 1.29 distinct from Back
+const Note kError[]     = {{1975, 110, kDutyFull}, {0, 30, 0}, {1865, 160, kDutyFull}};
+const Note kSend[]      = {{2349, 45, kDutyFull}, {2637, 45, kDutyFull}, {2349, 75, kDutyFull}};
+const Note kToggleOn[]  = {{2093, 45, kDutyMed}, {2637, 70, kDutyFull}};
+const Note kToggleOff[] = {{2637, 40, kDutyMed}, {2349, 40, kDutyMed}, {1975, 85, kDutyMed}};
 
 struct FxDef { const Note* notes; uint8_t count; };
 const FxDef kFx[] = {  // order MUST match SoundFx enum
@@ -126,10 +124,10 @@ void soundTask(void*) {
       silence();  // articulation gap; also kills any 50% duty spike
       if (n.hz > 0 && s_attached) {
         ledcWriteTone(BUZZER_PIN, n.hz);       // retune timer (forces 512)
-        // Mark 1.33: boot caps also cap amp duty (first weak boot too)
-        const uint16_t duty = (powerCapsActive() && n.duty > kDutySoft)
-                                  ? kDutySoft : n.duty;
-        ledcWrite(BUZZER_PIN, duty);           // apply capped duty at once
+        // Volume slider scales duty; 100% = full 50% square wave.
+        const uint32_t vol = settings().volumePercent > 100
+                                 ? 100 : settings().volumePercent;
+        ledcWrite(BUZZER_PIN, (uint32_t)n.duty * vol / 100u);
       }
       vTaskDelay(pdMS_TO_TICKS(n.ms));
       silence();  // guaranteed off after every note, UI state aside

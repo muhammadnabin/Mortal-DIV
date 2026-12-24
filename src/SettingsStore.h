@@ -20,6 +20,7 @@ struct AppSettings {
   uint8_t  neopixelBrightness = 32; // Mark 1.21, cap 64
 
   bool     speakerEnabled  = true; // Mark 1.25 beep on/off
+  uint8_t  volumePercent   = 80;   // buzzer volume slider, default 80%
   bool     autoWifiScan    = true;
   bool     autoBleScan     = true;
 
